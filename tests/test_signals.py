@@ -194,3 +194,18 @@ def test_missing_previous_rsi():
 
     assert judgment == "DATI INSUFFICIENTI"
     assert score == 0
+
+
+def test_build_conditions_matches_score():
+    from financial_watchlist.signals import build_conditions
+
+    data = create_signal_data(Close=103.0, SMA_20=105.0, RSI_14=50.0)
+
+    conditions = build_conditions(data.iloc[-1], data.iloc[-2])
+    _, _, score = evaluate_buy_signal(data)
+
+    assert len(conditions) == 7
+    assert all(isinstance(value, bool) for value in conditions.values())
+    assert conditions["Prezzo sopra SMA20"] is False
+    assert conditions["RSI in miglioramento"] is False
+    assert sum(conditions.values()) == score

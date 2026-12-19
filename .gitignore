@@ -16,6 +16,7 @@ __pycache__/
 # Configurazioni locali
 .env
 .env.*
+!.env.example
 
 # Report generati
 data/valutazione_titoli.csv

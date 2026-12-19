@@ -1,0 +1,51 @@
+
+name: Report Telegram
+
+# Invia il riepilogo della Watchlist su Telegram nei giorni feriali,
+# senza bisogno di un computer acceso.
+#
+# Richiede due secret nel repository (Settings > Secrets and variables > Actions):
+#   TELEGRAM_BOT_TOKEN  token del bot
+#   TELEGRAM_CHAT_ID    chat a cui inviare il report
+#
+# L'orario è in UTC: 17:15 UTC = 18:15 in inverno, 19:15 in estate.
+# GitHub può avviare i workflow pianificati con qualche minuto di ritardo.
+
+on:
+  schedule:
+    - cron: "15 17 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[bot]"
+
+      - name: Send report
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::notice::Secret Telegram non configurati: report saltato."
+            exit 0
+          fi
+          # Avviato a mano (Run workflow): invia anche a borsa chiusa.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python bot.py --invia-report --forza
+          else
+            python bot.py --invia-report
+          fi

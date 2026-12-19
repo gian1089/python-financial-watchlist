@@ -2,5 +2,9 @@ pandas
 numpy
 yfinance
 pytest
+httpx2
 fastapi
 uvicorn
+python-telegram-bot[job-queue]>=22,<23
+python-dotenv
+tzdata
