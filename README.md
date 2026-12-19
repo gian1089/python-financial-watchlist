@@ -210,7 +210,7 @@ Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` 
 ### Dove farlo girare
 
 - **PC o computer Linux sempre acceso**: `python bot.py`. Il bot contatta Telegram in uscita, quindi non serve aprire porte sul router e funziona da qualsiasi posto. Per Linux c'è un servizio systemd di esempio in `deploy/financial-watchlist-bot.service`.
-- **Solo report, senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-report` su GitHub Actions nei giorni feriali. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. In questa modalità i comandi interattivi non sono disponibili e la watchlist è quella del file `data/watchlist.csv` nel repository. GitHub sospende i workflow pianificati dopo 60 giorni senza attività nel repository.
+- **Solo report, senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-report` su GitHub Actions nei giorni feriali; avviandolo a mano con "Run workflow" il report arriva subito, anche a borsa chiusa. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. In questa modalità i comandi interattivi non sono disponibili e la watchlist è quella del file `data/watchlist.csv` nel repository. GitHub sospende i workflow pianificati dopo 60 giorni senza attività nel repository.
 
 ## Tecnologie utilizzate
 

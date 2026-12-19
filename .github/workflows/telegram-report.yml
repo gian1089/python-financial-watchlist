@@ -43,4 +43,9 @@ jobs:
             echo "::notice::Secret Telegram non configurati: report saltato."
             exit 0
           fi
-          python bot.py --invia-report
+          # Avviato a mano (Run workflow): invia anche a borsa chiusa.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python bot.py --invia-report --forza
+          else
+            python bot.py --invia-report
+          fi
