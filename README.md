@@ -33,13 +33,17 @@ src/
     ├── signals.py
     ├── analyzer.py
     ├── watchlist.py
-    └── report.py
+    ├── report.py
+    ├── api.py
+    └── telegram_bot.py
 
 tests/
 ├── test_analyzer.py
+├── test_api.py
 ├── test_indicators.py
 ├── test_report.py
 ├── test_signals.py
+├── test_telegram_bot.py
 └── test_watchlist.py
 ```
 
@@ -54,6 +58,8 @@ tests/
 | `analyzer.py` | Coordinamento dell'analisi del singolo titolo |
 | `watchlist.py` | Lettura, aggiornamento e salvataggio della watchlist |
 | `report.py` | Elaborazione della watchlist e generazione del report |
+| `api.py` | API REST (FastAPI) |
+| `telegram_bot.py` | Bot Telegram per usare la watchlist dal telefono |
 
 ## Logica di valutazione
 
@@ -155,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **33 test automatici**, relativi a indicatori, segnali, analisi, watchlist e generazione dei report.
+Il progetto dispone attualmente di **87 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API e bot Telegram.
 
 ## Continuous Integration
 
@@ -165,12 +171,55 @@ Il workflow è definito in:
 
 `.github/workflows/tests.yml`
 
+## Bot Telegram
+
+Il bot permette di usare la watchlist dal telefono: report, analisi del singolo titolo e gestione della lista, più un riepilogo automatico nei giorni feriali.
+
+### Configurazione
+
+1. Su Telegram apri **@BotFather**, invia `/newbot` e segui le istruzioni: alla fine ricevi il token del bot.
+2. Copia `.env.example` in `.env` e inserisci il token in `TELEGRAM_BOT_TOKEN`.
+3. Installa le dipendenze (già incluse in `requirements.txt`, oppure `pip install -e ".[bot]"`).
+4. Avvia il bot:
+
+   ```powershell
+   python bot.py
+   ```
+
+5. Scrivi `/start` al bot: ti risponde con il tuo chat id. Inseriscilo in `TELEGRAM_CHAT_ID` nel file `.env` e riavvia il bot.
+
+Da quel momento il bot risponde solo alle chat indicate in `TELEGRAM_CHAT_ID` e ignora tutte le altre.
+
+### Comandi
+
+| Comando | Funzione |
+|---|---|
+| `/report` | Analizza tutta la watchlist, ordinata per score |
+| `/analizza ENI.MI` | Scheda del titolo con indicatori e le 7 condizioni |
+| `/lista` | Titoli presenti nella watchlist |
+| `/aggiungi ENI.MI Eni` | Aggiunge un titolo, dopo averlo verificato su Yahoo Finance (il nome è facoltativo) |
+| `/rimuovi ENI.MI` | Rimuove un titolo |
+| `/aiuto` | Elenco dei comandi |
+
+Scrivere solo il ticker (es. `ENI.MI`) equivale a `/analizza`.
+
+### Riepilogo automatico
+
+Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` (default 18:00, dopo la chiusura di Borsa Italiana) arriva il riepilogo della watchlist. Nei giorni di borsa chiusa non viene inviato. Per disattivarlo: `TELEGRAM_REPORT_TIME=off`.
+
+### Dove farlo girare
+
+- **PC o computer Linux sempre acceso**: `python bot.py`. Il bot contatta Telegram in uscita, quindi non serve aprire porte sul router e funziona da qualsiasi posto. Per Linux c'è un servizio systemd di esempio in `deploy/financial-watchlist-bot.service`.
+- **Solo report, senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-report` su GitHub Actions nei giorni feriali. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. In questa modalità i comandi interattivi non sono disponibili e la watchlist è quella del file `data/watchlist.csv` nel repository. GitHub sospende i workflow pianificati dopo 60 giorni senza attività nel repository.
+
 ## Tecnologie utilizzate
 
 - Python
 - pandas
 - NumPy
 - yfinance
+- FastAPI
+- python-telegram-bot
 - pytest
 - Git e GitHub
 - GitHub Actions

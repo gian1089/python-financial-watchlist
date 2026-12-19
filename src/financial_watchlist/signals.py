@@ -2,6 +2,39 @@
 import pandas as pd
 
 
+def build_conditions(
+    latest: pd.Series,
+    previous: pd.Series,
+) -> dict[str, bool]:
+    """
+    Restituisce le sette condizioni tecniche con il relativo esito,
+    calcolate sull'ultima seduta e su quella precedente.
+
+    Presuppone che gli indicatori siano disponibili (non NaN):
+    il controllo è a carico di evaluate_buy_signal.
+    """
+
+    price = latest["Close"]
+    sma20 = latest["SMA_20"]
+    sma50 = latest["SMA_50"]
+    sma200 = latest["SMA_200"]
+    rsi = latest["RSI_14"]
+    macd = latest["MACD"]
+    macd_signal = latest["MACD_SIGNAL"]
+
+    previous_rsi = previous["RSI_14"]
+
+    return {
+        "Prezzo sopra SMA20": bool(price > sma20),
+        "Prezzo sopra SMA50": bool(price > sma50),
+        "SMA50 sopra SMA200": bool(sma50 > sma200),
+        "Prezzo sopra SMA200": bool(price > sma200),
+        "MACD sopra Signal": bool(macd > macd_signal),
+        "RSI in fascia costruttiva (45-68)": bool(45 <= rsi <= 68),
+        "RSI in miglioramento": bool(rsi > previous_rsi),
+    }
+
+
 def evaluate_buy_signal(data: pd.DataFrame) -> tuple[str, str, int]:
     """
     Valuta un possibile ingresso in acquisto sulla base di 7 condizioni
@@ -70,25 +103,14 @@ def evaluate_buy_signal(data: pd.DataFrame) -> tuple[str, str, int]:
 
     # Valori dell'ultima seduta
     price = latest["Close"]
-    sma20 = latest["SMA_20"]
     sma50 = latest["SMA_50"]
     sma200 = latest["SMA_200"]
     rsi = latest["RSI_14"]
     macd = latest["MACD"]
     macd_signal = latest["MACD_SIGNAL"]
 
-    previous_rsi = previous["RSI_14"]
-
     # Le sette condizioni originali
-    conditions = {
-        "Prezzo sopra SMA20": price > sma20,
-        "Prezzo sopra SMA50": price > sma50,
-        "SMA50 sopra SMA200": sma50 > sma200,
-        "Prezzo sopra SMA200": price > sma200,
-        "MACD sopra Signal": macd > macd_signal,
-        "RSI in fascia costruttiva (45-68)": 45 <= rsi <= 68,
-        "RSI in miglioramento": rsi > previous_rsi,
-    }
+    conditions = build_conditions(latest, previous)
 
     score = sum(conditions.values())
 

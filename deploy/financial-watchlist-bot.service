@@ -1,0 +1,27 @@
+# Servizio systemd (utente) per tenere il bot sempre attivo su Linux.
+#
+# Presuppone il progetto in ~/python-financial-watchlist con l'ambiente
+# virtuale in .venv e il file .env compilato. Installazione:
+#
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/financial-watchlist-bot.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now financial-watchlist-bot
+#   sudo loginctl enable-linger $USER   # avvio anche senza login
+#
+# Log:  journalctl --user -u financial-watchlist-bot -f
+
+[Unit]
+Description=Financial Watchlist - bot Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/python-financial-watchlist
+ExecStart=%h/python-financial-watchlist/.venv/bin/python bot.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
