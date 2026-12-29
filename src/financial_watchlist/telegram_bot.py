@@ -7,6 +7,9 @@ Comandi disponibili:
     /lista               titoli presenti nella Watchlist
     /aggiungi TICKER     aggiunge un titolo (nome facoltativo)
     /rimuovi TICKER      rimuove un titolo
+    /segnali             segnali long e short dell'ultima seduta
+    /portafoglio         portafoglio simulato
+    /regole              stato delle regole long e short
     /aiuto               elenco dei comandi
 
 Scrivere solo il ticker (es. ENI.MI) equivale a /analizza.
@@ -14,6 +17,8 @@ Scrivere solo il ticker (es. ENI.MI) equivale a /analizza.
 Il bot può inoltre inviare un riepilogo automatico nei giorni feriali
 e, con l'opzione --invia-report, inviare un solo report e terminare
 (utile con GitHub Actions o con un'operazione pianificata).
+L'opzione --invia-segnali fa lo stesso con l'aggiunta dei segnali
+long e short, e aggiorna il portafoglio simulato.
 
 Configurazione tramite variabili d'ambiente o file .env:
     TELEGRAM_BOT_TOKEN    token ottenuto da @BotFather (obbligatorio)
@@ -31,7 +36,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
@@ -48,6 +53,14 @@ from telegram.ext import (
 from financial_watchlist.analyzer import analyze_ticker
 from financial_watchlist.config import PROJECT_ROOT
 from financial_watchlist.data_provider import MarketDataError
+from financial_watchlist.longshort.daily import DailyResult, run_daily
+from financial_watchlist.longshort.messages import (
+    format_daily,
+    format_portfolio,
+    format_rules,
+)
+from financial_watchlist.longshort.params import load_strategy
+from financial_watchlist.longshort.portfolio import State, load_state, save_state
 from financial_watchlist.report import run_watchlist
 from financial_watchlist.signals import build_conditions
 from financial_watchlist.watchlist import (
@@ -84,6 +97,9 @@ BOT_COMMANDS = [
     ("lista", "Titoli nella Watchlist"),
     ("aggiungi", "Aggiunge un titolo, es. /aggiungi ENI.MI Eni"),
     ("rimuovi", "Rimuove un titolo, es. /rimuovi ENI.MI"),
+    ("segnali", "Segnali long e short dell'ultima seduta"),
+    ("portafoglio", "Portafoglio simulato"),
+    ("regole", "Stato delle regole long e short"),
     ("aiuto", "Elenco dei comandi"),
 ]
 
@@ -669,6 +685,46 @@ async def remove_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     )
 
 
+def preview_daily() -> tuple[DailyResult, State]:
+    """
+    Calcola segnali e portafoglio senza salvarli.
+
+    Lo stato lo scrive solo --invia-segnali: così consultare il bot
+    non altera il portafoglio simulato.
+    """
+
+    state = load_state()
+
+    return run_daily(state, load_strategy(), datetime.now(timezone.utc)), state
+
+
+@authorized
+async def signals_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    status = await update.effective_message.reply_text("⏳ Cerco i segnali…")
+
+    result, state = await _run_blocking(context, preview_daily)
+    chunks = split_message(format_daily(result, state, load_strategy()))
+
+    await status.edit_text(chunks[0], parse_mode=ParseMode.HTML)
+
+    for chunk in chunks[1:]:
+        await update.effective_message.reply_text(chunk, parse_mode=ParseMode.HTML)
+
+
+@authorized
+async def portfolio_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.effective_chat.send_action(ChatAction.TYPING)
+
+    result, state = await _run_blocking(context, preview_daily)
+
+    await _reply(update, format_portfolio(state, result.aperte))
+
+
+@authorized
+async def rules_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _reply(update, format_rules(load_strategy()))
+
+
 async def _on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     logger.error("Errore non gestito nel bot", exc_info=context.error)
 
@@ -683,6 +739,23 @@ async def _on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
 # ---------------------------------------------------------------------------
 
 
+def reference_day(now: datetime) -> date:
+    """
+    Giorno di borsa a cui si riferisce un report inviato adesso.
+
+    GitHub può avviare un workflow serale anche dopo mezzanotte: fino a
+    mezzogiorno il giorno di riferimento è quello precedente.
+    """
+
+    return now.date() if now.hour >= 12 else now.date() - timedelta(days=1)
+
+
+def is_quiet_hour(now: datetime) -> bool:
+    """Di notte i messaggi arrivano senza suoneria."""
+
+    return now.hour >= 22 or now.hour < 8
+
+
 def should_send_report(report: pd.DataFrame, today: date) -> bool:
     """
     Evita di ripetere il report nei giorni di borsa chiusa:
@@ -695,10 +768,17 @@ def should_send_report(report: pd.DataFrame, today: date) -> bool:
     return report_date is None or report_date >= today
 
 
-async def _send_to_chats(bot: Bot, chat_ids, text: str) -> None:
+async def _send_to_chats(
+    bot: Bot, chat_ids, text: str, silent: bool = False
+) -> None:
     for chat_id in chat_ids:
         for chunk in split_message(text):
-            await bot.send_message(chat_id, chunk, parse_mode=ParseMode.HTML)
+            await bot.send_message(
+                chat_id,
+                chunk,
+                parse_mode=ParseMode.HTML,
+                disable_notification=silent,
+            )
 
 
 async def daily_report_job(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -706,7 +786,7 @@ async def daily_report_job(context: ContextTypes.DEFAULT_TYPE) -> None:
 
     report = await _run_blocking(context, run_watchlist)
 
-    today = datetime.now(settings.timezone).date()
+    today = reference_day(datetime.now(settings.timezone))
 
     if not should_send_report(report, today):
         logger.info("Nessun dato di oggi (borsa chiusa?): riepilogo non inviato.")
@@ -727,7 +807,7 @@ async def send_report_once(settings: BotSettings, force: bool = False) -> bool:
 
     report = await asyncio.to_thread(run_watchlist)
 
-    today = datetime.now(settings.timezone).date()
+    today = reference_day(datetime.now(settings.timezone))
 
     if not force and not should_send_report(report, today):
         logger.info("Nessun dato di oggi (borsa chiusa?): report non inviato.")
@@ -739,6 +819,49 @@ async def send_report_once(settings: BotSettings, force: bool = False) -> bool:
             settings.chat_ids,
             format_report(report, title="Riepilogo di fine giornata"),
         )
+
+    return True
+
+
+async def send_signals_once(settings: BotSettings, force: bool = False) -> bool:
+    """
+    Aggiorna il portafoglio simulato e invia report e segnali.
+
+    Se tutte le sedute sono già state elaborate non invia nulla, quindi si
+    può pianificare più volte al giorno come rete di sicurezza. Lo stato
+    viene salvato solo dopo l'invio: un errore di Telegram non fa perdere
+    il messaggio, che riparte al giro successivo.
+    """
+
+    if not settings.chat_ids:
+        raise ValueError("Imposta TELEGRAM_CHAT_ID per inviare i segnali.")
+
+    strategy = load_strategy()
+    state = load_state()
+    result = await asyncio.to_thread(
+        run_daily, state, strategy, datetime.now(timezone.utc)
+    )
+
+    if not result.sedute:
+        raise RuntimeError("Prezzi non disponibili: " + "; ".join(result.errori))
+
+    if not result.nuove and not force:
+        logger.info("Nessuna seduta nuova: messaggio non inviato.")
+        return False
+
+    messages = [format_daily(result, state, strategy)]
+
+    if "IT" in result.nuove or force:
+        report = await asyncio.to_thread(run_watchlist)
+        messages.insert(0, format_report(report, title="Riepilogo di fine giornata"))
+
+    silent = is_quiet_hour(datetime.now(settings.timezone))
+
+    async with Bot(settings.token) as bot:
+        for message in messages:
+            await _send_to_chats(bot, settings.chat_ids, message, silent=silent)
+
+    save_state(state)
 
     return True
 
@@ -774,6 +897,9 @@ def build_application(settings: BotSettings) -> Application:
     application.add_handler(CommandHandler("lista", list_command))
     application.add_handler(CommandHandler("aggiungi", add_command))
     application.add_handler(CommandHandler("rimuovi", remove_command))
+    application.add_handler(CommandHandler("segnali", signals_command))
+    application.add_handler(CommandHandler("portafoglio", portfolio_command))
+    application.add_handler(CommandHandler("regole", rules_command))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, text_message)
     )
@@ -822,9 +948,15 @@ def main(argv: list[str] | None = None) -> None:
         help="Invia un solo report alle chat configurate e termina.",
     )
     parser.add_argument(
+        "--invia-segnali",
+        action="store_true",
+        help="Invia report e segnali long e short, aggiorna il portafoglio "
+        "simulato e termina.",
+    )
+    parser.add_argument(
         "--forza",
         action="store_true",
-        help="Con --invia-report: invia anche se oggi la borsa è chiusa.",
+        help="Invia anche se non ci sono sedute nuove.",
     )
     args = parser.parse_args(argv)
 
@@ -844,9 +976,11 @@ def main(argv: list[str] | None = None) -> None:
     except ValueError as error:
         raise SystemExit(f"Configurazione non valida: {error}") from None
 
-    if args.invia_report:
+    if args.invia_report or args.invia_segnali:
+        send = send_signals_once if args.invia_segnali else send_report_once
+
         try:
-            asyncio.run(send_report_once(settings, force=args.forza))
+            asyncio.run(send(settings, force=args.forza))
         except ValueError as error:
             raise SystemExit(f"Configurazione non valida: {error}") from None
         return

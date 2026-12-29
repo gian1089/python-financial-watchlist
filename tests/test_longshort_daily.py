@@ -1,0 +1,252 @@
+import asyncio
+from datetime import date, datetime, timedelta
+
+import pandas as pd
+import pytest
+
+from financial_watchlist.longshort.daily import DailyResult, process
+from financial_watchlist.longshort.events import load_events, planned_event
+from financial_watchlist.longshort.messages import format_daily, format_rules
+from financial_watchlist.longshort.params import LONG, SHORT, SideParams, Strategy
+from financial_watchlist.longshort.portfolio import (
+    Position,
+    State,
+    load_state,
+    save_state,
+    update_portfolio,
+)
+from longshort_data import make_prices, trend
+
+NO_EVENTS = pd.DataFrame(columns=["Ticker", "Gruppo", "Inizio", "Fine", "Descrizione"])
+
+
+def universe(*tickers, group=""):
+    return pd.DataFrame(
+        {"Ticker": tickers, "Nome": tickers, "Mercato": "US", "Gruppo": group}
+    )
+
+
+def strategy(**kw):
+    # Il limite di estensione è largo perché i trend sintetici sono lisci.
+    return Strategy(
+        long=SideParams(attivo=True), short=SideParams(attivo=False),
+        estensione_max_atr=10, **kw,
+    )
+
+
+def uptrend(days=400, **stocks):
+    names = stocks or {"A": 0.002, "B": 0.0015, "C": 0.001}
+    return make_prices(
+        {k: trend(days, v) for k, v in names.items()}, trend(days, 0.0005)
+    )
+
+
+def run(state, prices, strat=None, earnings=lambda t, d: None, events=NO_EVENTS):
+    names = list(prices.close.columns)
+    return process(
+        state, {"US": prices}, universe(*names), strat or strategy(),
+        events=events, earnings=earnings,
+    )
+
+
+def test_segnale_apre_posizione_e_la_stessa_seduta_non_si_ripete():
+    state, prices = State(), uptrend()
+    first = run(state, prices)
+
+    assert [s.ticker for s in first.segnali] == ["A", "B", "C"]
+    assert all(s.stop < s.prezzo and s.verificato for s in first.segnali)
+    assert len(state.aperte) == 3
+
+    again = run(state, prices)
+
+    assert again.nuove == [] and again.segnali == []
+    assert len(state.aperte) == 3
+
+
+def test_limiti_per_lato_e_posizioni_massime():
+    state = State()
+    result = run(state, uptrend(), strategy(segnali_max_per_lato=2))
+    assert len(result.segnali) == 2
+
+    result = run(State(), uptrend(), strategy(posizioni_max=1))
+    assert len(result.segnali) == 1
+
+
+def test_lato_non_superato_solo_simulazione_e_spento():
+    down = make_prices({"G": trend(400, -0.002)}, trend(400, -0.0005))
+    trial = run(State(), down)
+
+    assert [(s.lato, s.verificato) for s in trial.segnali] == [(SHORT, False)]
+    assert trial.segnali[0].stop > trial.segnali[0].prezzo
+
+    off = Strategy(short=SideParams(simulato=False), estensione_max_atr=10)
+    assert run(State(), down, off).segnali == []
+
+
+def test_conti_vicini_bloccano_il_segnale():
+    def earnings(ticker, today):
+        return today + timedelta(days=5 if ticker == "A" else 60)
+
+    result = run(State(), uptrend(), earnings=earnings)
+
+    assert [s.ticker for s in result.segnali] == ["B", "C"]
+    assert "A: conti il" in result.scartati[0]
+
+
+def test_finestra_vendite_natalizie_a_cavallo_dell_anno():
+    events = load_events()
+
+    assert planned_event(events, "WMT", "retail", date(2026, 12, 29), 10)
+    assert planned_event(events, "WMT", "retail", date(2027, 1, 12), 10)
+    assert planned_event(events, "WMT", "retail", date(2027, 1, 21), 10) is None
+    assert planned_event(events, "WMT", "retail", date(2026, 11, 1), 10) is None
+    assert planned_event(events, "AAPL", "", date(2027, 1, 12), 10) is None
+
+
+def test_posizione_segue_i_prezzi_e_si_chiude():
+    days = 300
+    prices = make_prices({"A": trend(days, 0.001)}, trend(days, 0.001))
+    signal_day = prices.close.index[250]
+    position = Position(
+        "A", "Alfa", "US", LONG, signal_day.date().isoformat(), 0.1, 20, 500
+    )
+    costs = strategy().costi
+
+    waiting = State(aperte=[position])
+    early = make_prices({"A": trend(days, 0.001)[:251]}, trend(days, 0.001)[:251])
+    _, views = update_portfolio(waiting, {"US": early}, costs)
+    assert views[0].in_attesa
+
+    _, views = update_portfolio(
+        waiting,
+        {"US": make_prices({"A": trend(days, 0.001)[:256]}, trend(days, 0.001)[:256])},
+        costs,
+    )
+    assert views[0].sedute == 5 and not views[0].in_attesa
+
+    closed, views = update_portfolio(waiting, {"US": prices}, costs)
+    assert not views and not waiting.aperte
+    assert closed[0].motivo == "durata massima"
+    assert closed[0].netto_eur == pytest.approx(closed[0].netto_pct * 500, abs=0.01)
+    assert waiting.totale_eur == closed[0].netto_eur
+
+
+def test_mercato_non_disponibile_non_perde_le_posizioni():
+    position = Position("A", "Alfa", "IT", LONG, "2026-01-05", 0.1, 20, 500)
+    state = State(aperte=[position])
+    closed, views = update_portfolio(state, {}, strategy().costi)
+
+    assert not closed and state.aperte == [position]
+
+
+def test_stato_salvato_e_riletto(tmp_path):
+    state = State()
+    run(state, uptrend())
+    save_state(state, tmp_path / "p.json")
+
+    assert load_state(tmp_path / "p.json") == state
+    assert load_state(tmp_path / "manca.json") == State()
+
+
+def test_messaggi():
+    state = State()
+    strat = strategy()
+    text = format_daily(run(state, uptrend()), state, strat)
+
+    assert "LONG · A" in text and "mercato VERDE" in text
+    assert "entra alla prossima apertura" in text
+    assert "da non seguire" not in text
+
+    down = make_prices({"G&G": trend(400, -0.002)}, trend(400, -0.0005))
+    state = State()
+    text = format_daily(run(state, down), state, strat)
+
+    assert "da non seguire" in text and "G&amp;G" in text
+    assert "salto del 15% al rialzo" in text
+
+    empty = format_daily(DailyResult(errori=["Italia: <x>"]), State(), strat)
+    assert "Nessun segnale nuovo" in empty and "&lt;x&gt;" in empty
+    assert "solo simulazione" in format_rules(strat)
+
+
+# --- invio da GitHub Actions -----------------------------------------------
+
+
+@pytest.fixture
+def bot(monkeypatch):
+    pytest.importorskip("telegram")
+    from financial_watchlist import telegram_bot as tb
+
+    sent, saved = [], []
+
+    class FakeBot:
+        def __init__(self, token):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def send_message(self, chat_id, text, **kwargs):
+            sent.append((chat_id, text, kwargs))
+
+    monkeypatch.setattr(tb, "Bot", FakeBot)
+    monkeypatch.setattr(tb, "save_state", saved.append)
+    monkeypatch.setattr(tb, "load_state", State)
+    monkeypatch.setattr(tb, "run_watchlist", lambda: pd.DataFrame())
+    tb.sent, tb.saved = sent, saved
+
+    return tb
+
+
+def settings(tb):
+    return tb.load_settings({"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "7"})
+
+
+def test_invio_salva_lo_stato_solo_se_ci_sono_sedute_nuove(bot, monkeypatch):
+    new = DailyResult(
+        sedute={"IT": date(2026, 12, 29)}, nuove=["IT"], termometro={"IT": "VERDE"}
+    )
+    monkeypatch.setattr(bot, "run_daily", lambda *a: new)
+
+    assert asyncio.run(bot.send_signals_once(settings(bot))) is True
+    assert len(bot.sent) == 2 and len(bot.saved) == 1
+
+    bot.sent.clear()
+    new.nuove = []
+    assert asyncio.run(bot.send_signals_once(settings(bot))) is False
+    assert not bot.sent and len(bot.saved) == 1
+
+
+def test_errore_di_telegram_non_salva_lo_stato(bot, monkeypatch):
+    new = DailyResult(
+        sedute={"US": date(2026, 12, 29)}, nuove=["US"], termometro={"US": "ROSSO"}
+    )
+    monkeypatch.setattr(bot, "run_daily", lambda *a: new)
+
+    async def broken(*args, **kwargs):
+        raise ConnectionError("rete")
+
+    monkeypatch.setattr(bot, "_send_to_chats", broken)
+
+    with pytest.raises(ConnectionError):
+        asyncio.run(bot.send_signals_once(settings(bot)))
+
+    assert not bot.saved
+
+
+def test_nessun_prezzo_fa_fallire_il_giro(bot, monkeypatch):
+    monkeypatch.setattr(bot, "run_daily", lambda *a: DailyResult(errori=["giù"]))
+
+    with pytest.raises(RuntimeError, match="giù"):
+        asyncio.run(bot.send_signals_once(settings(bot)))
+
+
+def test_report_avviato_dopo_mezzanotte_vale_per_il_giorno_prima(bot):
+    late = datetime(2026, 12, 29, 2, 3)
+
+    assert bot.reference_day(late) == date(2026, 12, 28)
+    assert bot.reference_day(late.replace(hour=18)) == date(2026, 12, 29)
+    assert bot.is_quiet_hour(late) and not bot.is_quiet_hour(late.replace(hour=18))

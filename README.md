@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **87 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API e bot Telegram.
+Il progetto dispone attualmente di **120 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
@@ -199,6 +199,9 @@ Da quel momento il bot risponde solo alle chat indicate in `TELEGRAM_CHAT_ID` e 
 | `/lista` | Titoli presenti nella watchlist |
 | `/aggiungi ENI.MI Eni` | Aggiunge un titolo, dopo averlo verificato su Yahoo Finance (il nome è facoltativo) |
 | `/rimuovi ENI.MI` | Rimuove un titolo |
+| `/segnali` | Segnali long e short dell'ultima seduta |
+| `/portafoglio` | Portafoglio simulato |
+| `/regole` | Stato delle regole long e short |
 | `/aiuto` | Elenco dei comandi |
 
 Scrivere solo il ticker (es. `ENI.MI`) equivale a `/analizza`.
@@ -210,7 +213,34 @@ Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` 
 ### Dove farlo girare
 
 - **PC o computer Linux sempre acceso**: `python bot.py`. Il bot contatta Telegram in uscita, quindi non serve aprire porte sul router e funziona da qualsiasi posto. Per Linux c'è un servizio systemd di esempio in `deploy/financial-watchlist-bot.service`.
-- **Solo report, senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-report` su GitHub Actions nei giorni feriali; avviandolo a mano con "Run workflow" il report arriva subito, anche a borsa chiusa. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. In questa modalità i comandi interattivi non sono disponibili e la watchlist è quella del file `data/watchlist.csv` nel repository. GitHub sospende i workflow pianificati dopo 60 giorni senza attività nel repository.
+- **Senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-segnali` su GitHub Actions dopo ogni giorno di borsa; con "Run workflow" il messaggio arriva subito. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. In questa modalità i comandi interattivi non sono disponibili e la watchlist è quella del file `data/watchlist.csv` nel repository. GitHub può avviare i workflow pianificati con ore di ritardo: dalle 22 alle 8 i messaggi arrivano senza suoneria.
+
+## Segnali long e short
+
+Il pacchetto `financial_watchlist.longshort` cerca segnali su 140 titoli (FTSE MIB e grandi società USA, in `data/universo.csv`) e li segue in un **portafoglio simulato**. Non invia ordini a nessun broker.
+
+| Lato | Condizioni di ingresso |
+|---|---|
+| Long | Indice sopra SMA50 e SMA50 sopra SMA200; prezzo > SMA50 > SMA200; più forte dell'indice in 63 sedute; non oltre 1 ATR sopra la SMA20 |
+| Short | Indice sotto SMA50 e SMA50 sotto SMA200; prezzo < SMA50 < SMA200; più debole dell'indice in 63 sedute; non oltre 1 ATR sotto la SMA20 |
+
+- L'ingresso simulato avviene all'apertura successiva. Se il prezzo salta oltre lo stop, l'uscita è al prezzo di apertura e non a quello di stop.
+- I titoli con una trimestrale entro 10 giorni vengono scartati, come quelli con un evento in `data/eventi.csv` (per esempio gli aggiornamenti sulle vendite natalizie di gennaio).
+- Importi, perdita massima, costi e interruttori sono in `data/strategia.json`. I costi sono ipotesi: vanno adattati al proprio broker.
+- Lo stato del portafoglio è in `data/portafoglio_simulato.json`, aggiornato dal workflow.
+
+### Prova sullo storico
+
+`python -m financial_watchlist.longshort.backtest` sceglie stop e durata sui dati fino al 2016 e misura la scelta, una volta sola, su quelli dal 2017. Un lato passa ad `attivo` solo se dopo i costi guadagna, si distingue dal caso e fa meglio di ingressi senza criterio sugli stessi titoli.
+
+Esito del 29/12/2026, per operazione da 500 EUR nel periodo di verifica:
+
+| | Operazioni | Lordo | Netto | Ingressi senza criterio (netto) | Esito |
+|---|---|---|---|---|---|
+| Long | 2.767 | +2,79% | +1,30% | +1,52% | non superato |
+| Short | 755 | −2,74% | −4,59% | −2,99% | non superato |
+
+Entrambi i lati restano quindi in sola simulazione. Riprovare molte varianti finché una supera la verifica non sarebbe una conferma: con abbastanza tentativi qualcuna passa per caso.
 
 ## Tecnologie utilizzate
 
