@@ -1,0 +1,40 @@
+{
+ "inizio": "2026-12-29",
+ "ultime_sedute": {
+  "IT": "2026-12-29",
+  "US": "2026-12-28"
+ },
+ "aperte": [
+  {
+   "ticker": "LMT",
+   "nome": "Lockheed Martin",
+   "mercato": "US",
+   "lato": "long",
+   "segnale": "2026-12-28",
+   "stop_pct": 0.064838,
+   "sedute_max": 60,
+   "importo_eur": 500
+  },
+  {
+   "ticker": "PG",
+   "nome": "Procter & Gamble",
+   "mercato": "US",
+   "lato": "long",
+   "segnale": "2026-12-28",
+   "stop_pct": 0.04247,
+   "sedute_max": 60,
+   "importo_eur": 500
+  },
+  {
+   "ticker": "SO",
+   "nome": "Southern Company",
+   "mercato": "US",
+   "lato": "long",
+   "segnale": "2026-12-28",
+   "stop_pct": 0.041454,
+   "sedute_max": 60,
+   "importo_eur": 500
+  }
+ ],
+ "chiuse": []
+}
