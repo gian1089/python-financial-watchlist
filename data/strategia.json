@@ -1,0 +1,29 @@
+{
+  "long": {
+    "attivo": false,
+    "simulato": true,
+    "stop_atr": 3.0,
+    "sedute_max": 60,
+    "nota": "il risultato non si distingue dal caso (t 1.7, minimo 2); non fa meglio di ingressi senza criterio sugli stessi titoli"
+  },
+  "short": {
+    "attivo": false,
+    "simulato": true,
+    "stop_atr": 3.0,
+    "sedute_max": 20,
+    "nota": "dopo i costi perde in media; non fa meglio di ingressi senza criterio sugli stessi titoli"
+  },
+  "costi": {
+    "commissione_eur": 2.95,
+    "spread_pct": 0.0005,
+    "cambio_pct": 0.0015,
+    "finanziamento_short_annuo": 0.06
+  },
+  "importo_max_eur": 500.0,
+  "perdita_max_eur": 40.0,
+  "salto_stress_pct": 0.15,
+  "posizioni_max": 10,
+  "segnali_max_per_lato": 3,
+  "estensione_max_atr": 1.0,
+  "giorni_blocco_conti": 10
+}

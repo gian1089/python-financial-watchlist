@@ -15,9 +15,15 @@ SIDES = (LONG, SHORT)
 
 @dataclass(frozen=True)
 class SideParams:
-    """Regole di uscita di un lato e interruttore degli avvisi."""
+    """
+    Regole di uscita di un lato e interruttori.
+
+    attivo    le regole hanno superato la prova sullo storico
+    simulato  segui comunque i segnali nel portafoglio simulato
+    """
 
     attivo: bool = False
+    simulato: bool = True
     stop_atr: float = 2.5
     sedute_max: int = 20
     nota: str = ""

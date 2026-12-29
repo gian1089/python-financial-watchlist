@@ -175,7 +175,7 @@ def verdict(side: str, test: Stats, reference: Stats) -> tuple[bool, list[str]]:
     if not test.netto_medio > 0:
         reasons.append("dopo i costi perde in media")
 
-    if not test.t >= T_MINIMO:
+    elif not test.t >= T_MINIMO:
         reasons.append(
             f"il risultato non si distingue dal caso (t {test.t:.1f}, minimo {T_MINIMO:.0f})"
         )

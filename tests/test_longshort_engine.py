@@ -109,7 +109,7 @@ def test_importo_limitato_dalla_perdita_massima():
 
 
 def test_strategia_salvata_e_riletta(tmp_path):
-    strategy = Strategy(long=SideParams(True, 3.0, 40, "x"), perdita_max_eur=25)
+    strategy = Strategy(long=SideParams(True, False, 3.0, 40, "x"), perdita_max_eur=25)
     path = tmp_path / "s.json"
     save_strategy(strategy, path)
 
@@ -166,7 +166,7 @@ def test_ingresso_all_apertura_successiva_e_una_posizione_per_titolo():
     signals = pd.DataFrame(True, prices.close.index, ["A"])
     atr = prices.close * 0.02
     trades = run_signals(
-        prices, signals, atr, LONG, SideParams(True, 2.5, 10), Costs(), 500
+        prices, signals, atr, LONG, SideParams(stop_atr=2.5, sedute_max=10), Costs(), 500
     )
     dates = list(prices.close.index)
 
