@@ -1,0 +1,44 @@
+name: Prova storica long e short
+
+# Misura le regole long e short su circa vent'anni di prezzi.
+# Parte a mano (Run workflow) o quando cambiano le regole.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [long-short]
+    paths:
+      - "src/financial_watchlist/longshort/engine.py"
+      - "src/financial_watchlist/longshort/backtest.py"
+      - "src/financial_watchlist/longshort/strategy.py"
+      - "src/financial_watchlist/longshort/market.py"
+      - "data/universo.csv"
+      - ".github/workflows/prova-storica.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -e .
+
+      - name: Prova sullo storico
+        run: |
+          python -m financial_watchlist.longshort.backtest --rapporto prova_storica.md --salva
+          cat prova_storica.md >> "$GITHUB_STEP_SUMMARY"
+          echo "=== STRATEGIA ==="
+          cat data/strategia.json
