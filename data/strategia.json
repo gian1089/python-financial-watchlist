@@ -22,8 +22,8 @@
   "importo_max_eur": 500.0,
   "perdita_max_eur": 40.0,
   "salto_stress_pct": 0.15,
-  "posizioni_max": 10,
-  "segnali_max_per_lato": 3,
+  "posizioni_max": 30,
+  "segnali_max_per_lato": 10,
   "estensione_max_atr": 1.0,
   "giorni_blocco_conti": 10
 }

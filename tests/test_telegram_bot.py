@@ -510,9 +510,10 @@ def test_send_report_once_requires_chat_id():
 
 
 def test_send_report_once_skips_when_market_closed(monkeypatch):
-    yesterday = pd.Timestamp.now(tz="Europe/Rome").normalize() - timedelta(days=1)
+    # Tre giorni fa: vecchio a qualunque ora giri il test, anche di mattina.
+    old = pd.Timestamp.now(tz="Europe/Rome").normalize() - timedelta(days=3)
 
-    monkeypatch.setattr(tb, "run_watchlist", lambda: make_report(day=str(yesterday)))
+    monkeypatch.setattr(tb, "run_watchlist", lambda: make_report(day=str(old)))
 
     def fail_bot(*args, **kwargs):
         raise AssertionError("Non doveva contattare Telegram")

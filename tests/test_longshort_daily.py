@@ -1,12 +1,17 @@
 import asyncio
 from datetime import date, datetime, timedelta
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from financial_watchlist.longshort.daily import DailyResult, process
 from financial_watchlist.longshort.events import load_events, planned_event
-from financial_watchlist.longshort.messages import format_daily, format_rules
+from financial_watchlist.longshort.messages import (
+    format_daily,
+    format_ratings,
+    format_rules,
+)
 from financial_watchlist.longshort.params import LONG, SHORT, SideParams, Strategy
 from financial_watchlist.longshort.portfolio import (
     Position,
@@ -162,11 +167,36 @@ def test_messaggi():
     text = format_daily(run(state, down), state, strat)
 
     assert "da non seguire" in text and "G&amp;G" in text
-    assert "salto del 15% al rialzo" in text
+    assert "salto di prezzo contrario del 15%" in text
 
     empty = format_daily(DailyResult(errori=["Italia: <x>"]), State(), strat)
-    assert "Nessun segnale nuovo" in empty and "&lt;x&gt;" in empty
+    assert "Nessun titolo nuovo" in empty and "&lt;x&gt;" in empty
     assert "solo simulazione" in format_rules(strat)
+
+
+def test_tutti_i_titoli_con_un_voto_compaiono_nel_messaggio():
+    from financial_watchlist.telegram_bot import split_message
+
+    names = {f"Società & Figli {i}": 0.0002 * (i % 9 - 3) for i in range(300)}
+    result = run(State(), uptrend(**names))
+    text = format_ratings(result)
+
+    assert result.controllati == 300 and not result.senza_prezzo
+    assert text.count("Società &amp; Figli") == 300
+
+    for chunk in split_message(text):
+        assert chunk.count("<blockquote expandable>") == chunk.count("</blockquote>")
+        assert chunk.count("<i>") == chunk.count("</i>")
+
+
+def test_titoli_senza_storia_sufficiente_sono_segnalati():
+    short = trend(400, 0.001)
+    short[:300] = np.nan
+    prices = make_prices({"A": trend(400, 0.001), "NUOVO": short}, trend(400, 0.0005))
+    result = run(State(), prices)
+
+    assert result.senza_prezzo == ["NUOVO"] and result.controllati == 1
+    assert "Senza dati sufficienti: NUOVO" in format_daily(result, State(), strategy())
 
 
 # --- invio da GitHub Actions -----------------------------------------------
@@ -212,7 +242,7 @@ def test_invio_salva_lo_stato_solo_se_ci_sono_sedute_nuove(bot, monkeypatch):
     monkeypatch.setattr(bot, "run_daily", lambda *a: new)
 
     assert asyncio.run(bot.send_signals_once(settings(bot))) is True
-    assert len(bot.sent) == 2 and len(bot.saved) == 1
+    assert len(bot.sent) == 3 and len(bot.saved) == 1
 
     bot.sent.clear()
     new.nuove = []

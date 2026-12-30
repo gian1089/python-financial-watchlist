@@ -206,7 +206,8 @@ def test_universo():
     data = load_universe()
 
     assert (data["Mercato"] == "IT").sum() == 40
-    assert (data["Mercato"] == "US").sum() == 100
+    assert (data["Mercato"] == "US").sum() > 480
+    assert data.loc[data["Ticker"] == "ANF", "Gruppo"].item() == "retail"
     assert data.loc[data["Mercato"] == "IT", "Ticker"].str.endswith(".MI").all()
 
 
@@ -272,3 +273,38 @@ def test_statistica_mensile_non_conta_i_doppioni():
 
 def test_strategia_sostituibile():
     assert replace(Strategy(), importo_max_eur=100).size_eur(0.05) == 100
+
+
+def test_voto_uguale_a_quello_della_watchlist():
+    from financial_watchlist.indicators import calculate_indicators
+    from financial_watchlist.longshort.score import technical_scores
+    from financial_watchlist.signals import evaluate_buy_signal
+
+    stocks = {f"T{i}": trend(320, 0.0004, noise=0.015, seed=i) for i in range(25)}
+    prices = make_prices(stocks, trend(320, 0.0005))
+    scores = technical_scores(prices.close)
+
+    for ticker in stocks:
+        single = pd.DataFrame(
+            {
+                "High": prices.high[ticker],
+                "Low": prices.low[ticker],
+                "Close": prices.close[ticker],
+            }
+        )
+        for end in (260, 320):
+            expected = evaluate_buy_signal(calculate_indicators(single.iloc[:end]))[2]
+            assert scores[ticker].iloc[end - 1] == expected
+
+    assert scores.iloc[150].isna().all()
+
+
+def test_tabella_dei_voti_confronta_con_la_media_dei_titoli():
+    stocks = {f"T{i}": trend(700, 0.0003, noise=0.01, seed=i) for i in range(20)}
+    prices = make_prices(stocks, trend(700, 0.0003), start="2017-06-01")
+    table = bt.vote_table([bt.MarketData(prices, compute_features(prices))])
+
+    assert table["casi"].sum() % 20 == 0
+    assert table["voto"].between(0, 7).all()
+    weighted = (table["diff"] * table["casi"]).sum() / table["casi"].sum()
+    assert abs(weighted) < 0.02

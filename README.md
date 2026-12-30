@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **120 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
+Il progetto dispone attualmente di **124 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
@@ -217,7 +217,7 @@ Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` 
 
 ## Segnali long e short
 
-Il pacchetto `financial_watchlist.longshort` cerca segnali su 140 titoli (FTSE MIB e grandi società USA, in `data/universo.csv`) e li segue in un **portafoglio simulato**. Non invia ordini a nessun broker.
+Il pacchetto `financial_watchlist.longshort` controlla 541 titoli (FTSE MIB, S&P 500 e Abercrombie & Fitch, in `data/universo.csv`), dà a ognuno il voto tecnico da 0 a 7, cerca i segnali e li segue in un **portafoglio simulato**. Non invia ordini a nessun broker.
 
 | Lato | Condizioni di ingresso |
 |---|---|

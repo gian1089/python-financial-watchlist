@@ -31,8 +31,10 @@ from financial_watchlist.longshort.portfolio import (
     State,
     update_portfolio,
 )
+from financial_watchlist.longshort.score import technical_scores
 from financial_watchlist.longshort.strategy import (
     REGIME_NOMI,
+    Features,
     compute_features,
     entry_signals,
 )
@@ -61,6 +63,16 @@ class Signal:
 
 
 @dataclass
+class Rated:
+    """Un titolo con il suo voto tecnico."""
+
+    ticker: str
+    nome: str
+    voto: int
+    forza: float
+
+
+@dataclass
 class DailyResult:
     sedute: dict[str, date] = field(default_factory=dict)
     nuove: list[str] = field(default_factory=list)
@@ -70,10 +82,17 @@ class DailyResult:
     chiuse: list[ClosedTrade] = field(default_factory=list)
     aperte: list[OpenView] = field(default_factory=list)
     errori: list[str] = field(default_factory=list)
+    voti: dict[str, list[Rated]] = field(default_factory=dict)
+    senza_prezzo: list[str] = field(default_factory=list)
+
+    @property
+    def controllati(self) -> int:
+        return sum(len(items) for items in self.voti.values())
 
 
 def find_signals(
     prices: Prices,
+    features: Features,
     universe: pd.DataFrame,
     strategy: Strategy,
     busy: set[str],
@@ -83,7 +102,6 @@ def find_signals(
 ) -> tuple[list[Signal], list[str]]:
     """Segnali dell'ultima seduta, dal titolo con la forza più marcata."""
 
-    features = compute_features(prices)
     today = prices.last_session.date()
     info = universe.set_index("Ticker")
     found, skipped = [], []
@@ -152,6 +170,25 @@ def find_signals(
     return found, skipped
 
 
+def rate_all(
+    prices: Prices, features: Features, universe: pd.DataFrame
+) -> list[Rated]:
+    """Tutti i titoli con un prezzo nell'ultima seduta, dal voto più alto."""
+
+    names = universe.set_index("Ticker")["Nome"]
+    scores = technical_scores(prices.close).iloc[-1]
+    strength = features.forza.iloc[-1]
+    traded = prices.close.iloc[-1].notna()
+
+    rated = [
+        Rated(t, names[t], int(scores[t]), float(strength[t]))
+        for t in prices.close.columns
+        if traded[t] and scores[t] == scores[t] and strength[t] == strength[t]
+    ]
+
+    return sorted(rated, key=lambda r: (-r.voto, -r.forza))
+
+
 def load_prices(now: datetime, universe: pd.DataFrame) -> tuple[dict, list[str]]:
     start = (now.date() - timedelta(days=GIORNI_DI_DATI)).isoformat()
     prices, errors = {}, []
@@ -183,9 +220,15 @@ def process(
 
     for code, item in prices.items():
         session = item.last_session.date()
+        features = compute_features(item)
         result.sedute[code] = session
-        result.termometro[code] = REGIME_NOMI[
-            int(compute_features(item).regime.iloc[-1])
+        result.termometro[code] = REGIME_NOMI[int(features.regime.iloc[-1])]
+        result.voti[code] = rate_all(item, features, universe)
+
+        expected = universe[universe["Mercato"] == code]
+        rated = {r.ticker for r in result.voti[code]}
+        result.senza_prezzo += [
+            row.Nome for row in expected.itertuples() if row.Ticker not in rated
         ]
 
         if state.ultime_sedute.get(code, "") >= session.isoformat():
@@ -194,7 +237,7 @@ def process(
         result.nuove.append(code)
 
         signals, skipped = find_signals(
-            item, universe, strategy,
+            item, features, universe, strategy,
             busy={p.ticker for p in state.aperte},
             slots=strategy.posizioni_max - len(state.aperte),
             events=events, earnings=earnings,

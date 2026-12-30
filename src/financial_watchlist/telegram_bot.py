@@ -57,6 +57,7 @@ from financial_watchlist.longshort.daily import DailyResult, run_daily
 from financial_watchlist.longshort.messages import (
     format_daily,
     format_portfolio,
+    format_ratings,
     format_rules,
 )
 from financial_watchlist.longshort.params import load_strategy
@@ -704,6 +705,7 @@ async def signals_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     result, state = await _run_blocking(context, preview_daily)
     chunks = split_message(format_daily(result, state, load_strategy()))
+    chunks += split_message(format_ratings(result))
 
     await status.edit_text(chunks[0], parse_mode=ParseMode.HTML)
 
@@ -849,11 +851,12 @@ async def send_signals_once(settings: BotSettings, force: bool = False) -> bool:
         logger.info("Nessuna seduta nuova: messaggio non inviato.")
         return False
 
-    messages = [format_daily(result, state, strategy)]
-
-    if "IT" in result.nuove or force:
-        report = await asyncio.to_thread(run_watchlist)
-        messages.insert(0, format_report(report, title="Riepilogo di fine giornata"))
+    report = await asyncio.to_thread(run_watchlist)
+    messages = [
+        format_report(report, title="La tua lista"),
+        format_daily(result, state, strategy),
+        format_ratings(result),
+    ]
 
     silent = is_quiet_hour(datetime.now(settings.timezone))
 
