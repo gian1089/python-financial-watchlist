@@ -238,8 +238,8 @@ Esito del 30/12/2026 su 541 titoli, per operazione da 500 EUR nel periodo di ver
 
 | | Operazioni | Lordo | Netto | Ingressi senza criterio (netto) | Esito |
 |---|---|---|---|---|---|
-| Long | 10.298 | +2,38% | +0,83% | +1,30% | non superato |
-| Short | 2.577 | −4,18% | −6,12% | −3,04% | non superato |
+| Long | 9.945 | +2,34% | +0,79% | +1,30% | non superato |
+| Short | 1.868 | −9,04% | −11,38% | −4,68% | non superato |
 
 Nemmeno il voto tecnico prevede l'andamento: dal 2017 i titoli da 7/7 hanno reso +1,13% nelle 20 sedute successive, 0,02 punti meno della media di tutti i titoli.
 
