@@ -265,6 +265,14 @@ def _currency(ticker: str) -> str:
     return yf.Ticker(ticker).fast_info["currency"]
 
 
+def proposed_stop(quote: Quote) -> float:
+    """Livello d'uscita indicativo, in base a quanto oscilla il titolo."""
+
+    return round(
+        max(quote.prezzo - USCITA_ATR * quote.atr, quote.prezzo * 0.5), 2
+    )
+
+
 def build_quote(history: pd.DataFrame, rate: float) -> Quote:
     """rate: quante unità della valuta del titolo servono per un euro."""
 

@@ -178,6 +178,7 @@ class FakeTelegram:
             for i, t in enumerate(texts)
         ]
         self.messages, self.pinned, self.calls = {}, None, []
+        self.files, self.deleted = {}, []
         self.next_id = 500
 
     BOT = {"id": 9, "is_bot": True, "first_name": "Bot", "username": "prova_bot"}
@@ -229,6 +230,14 @@ class FakeTelegram:
                 "text": p["text"],
             }
             return self.messages[self.next_id]
+        if method == "getFile":
+            return {
+                "file_id": p["file_id"], "file_unique_id": "u",
+                "file_path": f"documents/{p['file_id']}",
+            }
+        if method == "deleteMessage":
+            self.deleted.append(int(p["message_id"]))
+            return True
         if method == "pinChatMessage":
             self.pinned = int(p["message_id"])
             return True
@@ -260,6 +269,9 @@ def talk(monkeypatch):
     server = FakeTelegram([])
 
     async def do_request(self, url, method, request_data=None, **kwargs):
+        if "/file/" in url:
+            return 200, server.files[url.rsplit("/", 1)[1]]
+
         params = request_data.parameters if request_data else {}
         result = server.handle(url.rsplit("/", 1)[1], params)
         return 200, json.dumps({"ok": True, "result": result}).encode()
@@ -278,6 +290,22 @@ def talk(monkeypatch):
         assert not server.updates, "messaggi non confermati"
         return server.texts[before:]
 
+    def send_file(content, name="Esportazione operazioni.csv"):
+        server.files["f1"] = content.encode() if isinstance(content, str) else content
+        message = server._incoming(0, "")
+        del message["text"]
+        message["message_id"] = 77
+        message["document"] = {
+            "file_id": "f1", "file_unique_id": "u", "file_name": name,
+            "file_size": len(server.files["f1"]),
+        }
+        server.updates = [{"update_id": 100 + len(server.calls), "message": message}]
+        before = len(server.texts)
+        asyncio.run(tb.listen_once(settings))
+        assert not server.updates, "messaggi non confermati"
+        return server.texts[before:]
+
+    send.file = send_file
     send.server, send.prices, send.tb, send.settings = server, prices, tb, settings
 
     return send
