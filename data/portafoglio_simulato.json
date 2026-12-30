@@ -1,6 +1,9 @@
 {
  "inizio": "2026-12-29",
- "ultime_sedute": {},
+ "ultime_sedute": {
+  "IT": "2026-12-29",
+  "US": "2026-12-29"
+ },
  "aperte": [
   {
    "ticker": "LMT",
