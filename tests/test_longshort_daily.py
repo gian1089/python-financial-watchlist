@@ -136,6 +136,23 @@ def test_posizione_segue_i_prezzi_e_si_chiude():
     assert waiting.totale_eur == closed[0].netto_eur
 
 
+def test_confronto_con_l_indice_negli_stessi_giorni():
+    from financial_watchlist.longshort.messages import format_portfolio
+
+    index = 7000 * np.exp(np.cumsum(np.full(300, 0.001)))
+    prices = make_prices({"A": trend(300, 0.0)}, index)
+    day = prices.close.index[270].date().isoformat()
+    state = State(
+        inizio=day, aperte=[Position("A", "Alfa", "US", LONG, day, 0.1, 60, 500)]
+    )
+    _, views = update_portfolio(state, {"US": prices}, strategy().costi)
+
+    # Dalla chiusura del segnale all'ultima: 29 sedute.
+    assert views[0].indice_eur == pytest.approx(500 * (np.exp(0.029) - 1))
+    text = format_portfolio(state, views)
+    assert "indietro di" in text and "S&P 500" in text.replace("&amp;", "&")
+
+
 def test_mercato_non_disponibile_non_perde_le_posizioni():
     position = Position("A", "Alfa", "IT", LONG, "2026-01-05", 0.1, 20, 500)
     state = State(aperte=[position])
@@ -231,6 +248,11 @@ def bot(monkeypatch):
     monkeypatch.setattr(tb, "save_state", saved.append)
     monkeypatch.setattr(tb, "load_state", State)
     monkeypatch.setattr(tb, "run_watchlist", lambda: pd.DataFrame())
+
+    async def brief(*args):
+        return "resoconto"
+
+    monkeypatch.setattr(tb, "build_brief", brief)
     tb.sent, tb.saved = sent, saved
 
     return tb
@@ -247,7 +269,8 @@ def test_invio_salva_lo_stato_solo_se_ci_sono_sedute_nuove(bot, monkeypatch):
     monkeypatch.setattr(bot, "run_daily", lambda *a: new)
 
     assert asyncio.run(bot.send_signals_once(settings(bot))) is True
-    assert len(bot.sent) == 3 and len(bot.saved) == 1
+    assert len(bot.sent) == 4 and len(bot.saved) == 1
+    assert bot.sent[0][1] == "resoconto"
 
     bot.sent.clear()
     new.nuove = []
