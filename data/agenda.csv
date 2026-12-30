@@ -1,0 +1,57 @@
+Data,Ora,Fuso,Tipo,Evento
+2026-12-31,,Europe/Rome,chiusura,Borsa Italiana chiusa (San Silvestro)
+2027-01-01,,Europe/Rome,chiusura,Borsa Italiana chiusa (Capodanno)
+2027-01-01,,America/New_York,chiusura,Borse USA chiuse (Capodanno)
+2027-01-08,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-01-13,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-01-18,,America/New_York,chiusura,Borse USA chiuse (Martin Luther King Day)
+2027-01-27,14:00,America/New_York,dato,Decisione sui tassi della Fed
+2027-02-04,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-02-05,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-02-11,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-02-15,,America/New_York,chiusura,Borse USA chiuse (Presidents' Day)
+2027-03-05,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-03-10,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-03-17,14:00,America/New_York,dato,Decisione sui tassi della Fed
+2027-03-18,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-03-26,,Europe/Rome,chiusura,Borsa Italiana chiusa (Venerdì Santo)
+2027-03-26,,America/New_York,chiusura,Borse USA chiuse (Venerdì Santo)
+2027-03-29,,Europe/Rome,chiusura,Borsa Italiana chiusa (Lunedì dell'Angelo)
+2027-04-02,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-04-13,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-04-28,14:00,America/New_York,dato,Decisione sui tassi della Fed
+2027-04-29,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-05-07,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-05-12,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-05-31,,America/New_York,chiusura,Borse USA chiuse (Memorial Day)
+2027-06-04,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-06-09,14:00,America/New_York,dato,Decisione sui tassi della Fed
+2027-06-10,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-06-10,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-06-18,,America/New_York,chiusura,Borse USA chiuse (Juneteenth)
+2027-07-02,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-07-05,,America/New_York,chiusura,Borse USA chiuse (Festa dell'Indipendenza)
+2027-07-14,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-07-22,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-07-28,14:00,America/New_York,dato,Decisione sui tassi della Fed
+2027-08-06,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-08-11,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-09-03,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-09-06,,America/New_York,chiusura,Borse USA chiuse (Labor Day)
+2027-09-09,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-09-14,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-09-15,14:00,America/New_York,dato,Decisione sui tassi della Fed
+2027-10-08,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-10-14,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-10-28,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-11-05,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-11-10,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-11-17,14:00,America/New_York,dato,Decisione sui tassi della Fed
+2027-11-25,,America/New_York,chiusura,Borse USA chiuse (Ringraziamento)
+2027-11-26,13:00,America/New_York,chiusura,Borse USA: chiusura anticipata
+2027-12-03,08:30,America/New_York,dato,Lavoro USA (occupati e disoccupazione)
+2027-12-10,08:30,America/New_York,dato,Inflazione USA (CPI)
+2027-12-16,14:15,Europe/Berlin,dato,Decisione sui tassi della BCE
+2027-12-24,,Europe/Rome,chiusura,"Borsa Italiana: seduta ridotta, chiude a metà giornata"
+2027-12-24,,America/New_York,chiusura,Borse USA chiuse (Natale)
+2027-12-31,,Europe/Rome,chiusura,"Borsa Italiana: seduta ridotta, chiude a metà giornata"

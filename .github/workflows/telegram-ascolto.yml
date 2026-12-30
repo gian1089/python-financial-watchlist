@@ -1,0 +1,64 @@
+name: Ascolto Telegram
+
+# Risponde ai messaggi scritti al bot e controlla gli avvisi di prezzo,
+# senza un computer acceso. Nei giorni feriali passa ogni mezz'ora, altrimenti
+# ogni tre ore: Telegram conserva i messaggi non letti per 24 ore.
+#
+# Il repository è pubblico: posizioni e avvisi stanno solo nella chat
+# Telegram, e nei log non compaiono titoli né importi.
+#
+# Gli orari sono in UTC. GitHub può avviare i giri in ritardo o saltarne.
+
+on:
+  schedule:
+    - cron: "11,41 6-21 * * 1-5"
+    - cron: "26 1,4 * * 1-5"
+    - cron: "26 */3 * * 0,6"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ascolto-telegram
+  cancel-in-progress: false
+
+jobs:
+  ascolto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -q -e ".[bot]"
+
+      - name: Rispondi e controlla i prezzi
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning::Secret Telegram non configurati: ascolto saltato."
+            exit 0
+          fi
+          python bot.py --ascolta
+
+      # /aggiungi e /rimuovi modificano la watchlist, che è nel repository.
+      - name: Salva la watchlist
+        run: |
+          git add data/watchlist.csv
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Aggiorna la watchlist da Telegram"
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"

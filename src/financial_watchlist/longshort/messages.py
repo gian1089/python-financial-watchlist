@@ -95,6 +95,25 @@ def format_closed(trade: ClosedTrade) -> str:
     )
 
 
+def format_comparison(state: State, views: list[OpenView]) -> str:
+    """Le regole contro gli stessi soldi nell'S&P 500 negli stessi giorni."""
+
+    items = [i for i in [*state.chiuse, *views] if i.indice_eur is not None]
+
+    if not items:
+        return ""
+
+    rules = sum(i.netto_eur for i in items)
+    index = sum(i.indice_eur for i in items)
+    gap = rules - index
+    verdict = "avanti" if gap >= 0 else "indietro"
+
+    return (
+        f"📏 Stessi soldi nell'S&amp;P 500, stessi giorni: {_signed(index, 0)} € "
+        f"(senza costi). Le regole sono <b>{verdict} di {_number(abs(gap), 0)} €</b>"
+    )
+
+
 def format_portfolio(state: State, views: list[OpenView]) -> str:
     if not state.inizio:
         return "<b>💼 Portafoglio simulato</b>\nNessuna operazione ancora."
@@ -107,6 +126,11 @@ def format_portfolio(state: State, views: list[OpenView]) -> str:
         f"totale {_signed(state.totale_eur, 0)} € · Aperte: {len(views)}, "
         f"{_signed(running, 0)} €",
     ]
+    comparison = format_comparison(state, views)
+
+    if comparison:
+        lines.append(comparison)
+
     lines += [format_open(v) for v in views]
 
     return "\n".join(lines)

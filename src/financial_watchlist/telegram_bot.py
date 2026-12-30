@@ -10,6 +10,13 @@ Comandi disponibili:
     /segnali             segnali long e short dell'ultima seduta
     /portafoglio         portafoglio simulato
     /regole              stato delle regole long e short
+    /posizioni           le tue posizioni e gli avvisi di prezzo
+    /posizione           inserisce una posizione: Eni 50 14,20
+    /uscita              cambia il livello d'uscita: Eni 13,10
+    /chiudi              toglie una posizione: Eni
+    /avvisa              avviso di prezzo: Nvidia sotto 120
+    /togli               toglie un avviso: Nvidia
+    /agenda              borse chiuse e dati importanti in arrivo
     /aiuto               elenco dei comandi
 
 Scrivere solo il ticker (es. ENI.MI) equivale a /analizza.
@@ -19,6 +26,9 @@ e, con l'opzione --invia-report, inviare un solo report e terminare
 (utile con GitHub Actions o con un'operazione pianificata).
 L'opzione --invia-segnali fa lo stesso con l'aggiunta dei segnali
 long e short, e aggiorna il portafoglio simulato.
+L'opzione --ascolta risponde ai messaggi arrivati nel frattempo,
+controlla gli avvisi di prezzo e termina: pianificata ogni mezz'ora
+sostituisce un bot sempre acceso.
 
 Configurazione tramite variabili d'ambiente o file .env:
     TELEGRAM_BOT_TOKEN    token ottenuto da @BotFather (obbligatorio)
@@ -35,7 +45,7 @@ import logging
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -50,6 +60,8 @@ from telegram.ext import (
     filters,
 )
 
+from financial_watchlist import personal
+from financial_watchlist.agenda import load_agenda, needs_update, upcoming
 from financial_watchlist.analyzer import analyze_ticker
 from financial_watchlist.config import PROJECT_ROOT
 from financial_watchlist.data_provider import MarketDataError
@@ -62,6 +74,15 @@ from financial_watchlist.longshort.messages import (
 )
 from financial_watchlist.longshort.params import load_strategy
 from financial_watchlist.longshort.portfolio import State, load_state, save_state
+from financial_watchlist.personal_messages import (
+    AIUTO_PERSONALE,
+    format_agenda,
+    format_alert,
+    format_brief,
+    format_holding,
+    format_personal,
+    format_triggered,
+)
 from financial_watchlist.report import run_watchlist
 from financial_watchlist.signals import build_conditions
 from financial_watchlist.watchlist import (
@@ -101,6 +122,13 @@ BOT_COMMANDS = [
     ("segnali", "Segnali long e short dell'ultima seduta"),
     ("portafoglio", "Portafoglio simulato"),
     ("regole", "Stato delle regole long e short"),
+    ("posizioni", "Le tue posizioni e gli avvisi"),
+    ("posizione", "Inserisce una posizione, es. /posizione Eni 50 14,20"),
+    ("uscita", "Cambia il livello d'uscita, es. /uscita Eni 13,10"),
+    ("chiudi", "Toglie una posizione, es. /chiudi Eni"),
+    ("avvisa", "Avviso di prezzo, es. /avvisa Nvidia sotto 120"),
+    ("togli", "Toglie un avviso, es. /togli Nvidia"),
+    ("agenda", "Borse chiuse e dati importanti in arrivo"),
     ("aiuto", "Elenco dei comandi"),
 ]
 
@@ -434,6 +462,8 @@ def format_help() -> str:
     lines.append("")
     lines.append("Puoi anche scrivere solo il ticker, es. <code>ENI.MI</code>.")
     lines.append("")
+    lines.append(f"<b>Posizioni e avvisi</b>\n{AIUTO_PERSONALE}")
+    lines.append("")
     lines.append(DISCLAIMER)
 
     return "\n".join(lines)
@@ -515,7 +545,7 @@ def authorized(handler):
                 parse_mode=ParseMode.HTML,
             )
         else:
-            logger.warning("Messaggio ignorato dalla chat non autorizzata %s", chat.id)
+            logger.warning("Messaggio ignorato da una chat non autorizzata.")
 
         return None
 
@@ -727,6 +757,211 @@ async def rules_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await _reply(update, format_rules(load_strategy()))
 
 
+# ---------------------------------------------------------------------------
+# Dati personali: vivono in un messaggio fissato nella chat, mai nel repository
+# ---------------------------------------------------------------------------
+
+
+async def load_personal(bot: Bot, chat_id: int) -> tuple[personal.PersonalData, object]:
+    """Legge i dati dal messaggio fissato. Restituisce anche il messaggio."""
+
+    message = (await bot.get_chat(chat_id)).pinned_message
+
+    if (
+        message is None
+        or not (message.text or "").startswith(personal.INTESTAZIONE)
+        or message.from_user is None
+        or message.from_user.id != bot.id
+    ):
+        return personal.PersonalData(), None
+
+    return personal.parse(message.text), message
+
+
+async def save_personal(
+    bot: Bot, chat_id: int, data: personal.PersonalData, message
+) -> None:
+    text = personal.dump(data)
+
+    if len(text) > MAX_MESSAGE_LENGTH:
+        raise ValueError("Hai raggiunto il massimo di posizioni e avvisi.")
+
+    if message is None:
+        sent = await bot.send_message(chat_id, text, disable_notification=True)
+        await bot.pin_chat_message(
+            chat_id, sent.message_id, disable_notification=True
+        )
+    elif text != message.text:
+        await bot.edit_message_text(
+            text, chat_id=chat_id, message_id=message.message_id
+        )
+
+
+def personal_command(example: str):
+    """Risponde con l'errore e un esempio quando il comando non è leggibile."""
+
+    def decorator(handler):
+        @authorized
+        @functools.wraps(handler)
+        async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+            try:
+                await handler(update, context, " ".join(context.args or []))
+            except ValueError as error:
+                await _reply(
+                    update, f"{_escape(error)}\nEsempio: <code>{example}</code>"
+                )
+
+        return wrapper
+
+    return decorator
+
+
+async def _quote_of(context, ticker: str) -> personal.Quote:
+    quotes = await _run_blocking(context, personal.fetch_quotes, [ticker])
+
+    if ticker not in quotes:
+        raise ValueError(f"Non trovo il prezzo di {ticker}: controlla il titolo.")
+
+    return quotes[ticker]
+
+
+@personal_command("/posizione Eni 50 14,20")
+async def holding_command(update, context, text: str) -> None:
+    name, quantity, price, stop = personal.parse_holding(text)
+    ticker, label = await _run_blocking(context, personal.resolve_ticker, name)
+    quote = await _quote_of(context, ticker)
+
+    proposed = stop is None
+
+    if proposed:
+        stop = max(quote.prezzo - personal.USCITA_ATR * quote.atr, quote.prezzo * 0.5)
+
+    data, message = await load_personal(context.bot, update.effective_chat.id)
+    replaced = any(h.ticker == ticker for h in data.posizioni)
+    holding = personal.Holding(ticker, label, quantity, price, round(stop, 2))
+    data.posizioni = [h for h in data.posizioni if h.ticker != ticker] + [holding]
+    await save_personal(context.bot, update.effective_chat.id, data, message)
+
+    lines = [
+        "✅ Posizione aggiornata." if replaced else "✅ Posizione inserita.",
+        format_holding(holding, quote),
+    ]
+
+    if abs(quote.prezzo / price - 1) > 0.4:
+        lines.append(
+            "⚠️ Il prezzo che hai scritto è molto lontano da quello attuale: "
+            "controlla che sia in euro e per una sola azione."
+        )
+
+    if proposed:
+        lines.append(
+            "<i>Il livello d'uscita l'ho calcolato io da quanto oscilla il titolo: "
+            "è indicativo. Per cambiarlo: /uscita</i>"
+        )
+
+    await _reply(update, "\n".join(lines))
+
+
+@personal_command("/uscita Eni 13,10")
+async def stop_command(update, context, text: str) -> None:
+    name, _, price = text.strip().rpartition(" ")
+
+    if not name:
+        raise ValueError("Scrivi titolo e livello d'uscita in euro.")
+
+    stop = personal.parse_number(price)
+    ticker, label = await _run_blocking(context, personal.resolve_ticker, name)
+    data, message = await load_personal(context.bot, update.effective_chat.id)
+
+    if not any(h.ticker == ticker for h in data.posizioni):
+        raise ValueError(f"{label} non è tra le tue posizioni.")
+
+    data.posizioni = [
+        replace(h, uscita=stop, avvisato=False) if h.ticker == ticker else h
+        for h in data.posizioni
+    ]
+    await save_personal(context.bot, update.effective_chat.id, data, message)
+    await _reply(
+        update,
+        f"✅ {_escape(label)}: livello d'uscita a {format_number(stop)} €.",
+    )
+
+
+async def _remove_entry(update, context, text: str, kind: str, missing: str) -> None:
+    if not text.strip():
+        raise ValueError("Scrivi il titolo da togliere.")
+
+    ticker, label = await _run_blocking(context, personal.resolve_ticker, text)
+    data, message = await load_personal(context.bot, update.effective_chat.id)
+    items = getattr(data, kind)
+    kept = [item for item in items if item.ticker != ticker]
+
+    if len(kept) == len(items):
+        raise ValueError(f"{label} {missing}")
+
+    setattr(data, kind, kept)
+    await save_personal(context.bot, update.effective_chat.id, data, message)
+    await _reply(update, f"🗑 {_escape(label)}: tolto.")
+
+
+@personal_command("/chiudi Eni")
+async def close_command(update, context, text: str) -> None:
+    await _remove_entry(
+        update, context, text, "posizioni", "non è tra le tue posizioni."
+    )
+
+
+@personal_command("/togli Nvidia")
+async def unalert_command(update, context, text: str) -> None:
+    await _remove_entry(update, context, text, "avvisi", "non ha avvisi attivi.")
+
+
+@personal_command("/avvisa Nvidia sotto 120")
+async def alert_command(update, context, text: str) -> None:
+    name, way, price = personal.parse_alert(text)
+    ticker, label = await _run_blocking(context, personal.resolve_ticker, name)
+    quote = await _quote_of(context, ticker)
+    alert = personal.PriceAlert(ticker, label, way, price)
+
+    if alert.reached(quote.prezzo):
+        raise ValueError(
+            f"{label} è già a {format_number(quote.prezzo)} €, "
+            f"cioè {way} {format_number(price)} €."
+        )
+
+    data, message = await load_personal(context.bot, update.effective_chat.id)
+    data.avvisi = [
+        a for a in data.avvisi if (a.ticker, a.verso) != (ticker, way)
+    ] + [alert]
+    await save_personal(context.bot, update.effective_chat.id, data, message)
+    await _reply(update, "✅ Avviso attivo.\n" + format_alert(alert, quote))
+
+
+@authorized
+async def holdings_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    data, _ = await load_personal(context.bot, update.effective_chat.id)
+    today = datetime.now(context.bot_data["settings"].timezone).date()
+    quotes = await _run_blocking(context, personal.fetch_quotes, data.tickers)
+    notes = await _run_blocking(
+        context, personal.fetch_notes, [h.ticker for h in data.posizioni], today
+    )
+
+    await _reply(update, format_personal(data, quotes, notes))
+
+
+def build_agenda(today: date) -> str:
+    events = load_agenda()
+
+    return format_agenda(upcoming(events, today), today, needs_update(events, today))
+
+
+@authorized
+async def agenda_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    today = datetime.now(context.bot_data["settings"].timezone).date()
+
+    await _reply(update, build_agenda(today))
+
+
 async def _on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     logger.error("Errore non gestito nel bot", exc_info=context.error)
 
@@ -825,6 +1060,80 @@ async def send_report_once(settings: BotSettings, force: bool = False) -> bool:
     return True
 
 
+async def build_brief(bot: Bot, chat_id: int, today: date) -> str:
+    """Resoconto personale: posizioni, avvisi e agenda."""
+
+    try:
+        data, _ = await load_personal(bot, chat_id)
+        quotes = await asyncio.to_thread(personal.fetch_quotes, data.tickers)
+        notes = await asyncio.to_thread(
+            personal.fetch_notes, [h.ticker for h in data.posizioni], today
+        )
+        section = format_personal(data, quotes, notes)
+    except Exception:  # noqa: BLE001 - il motivo non va nei log pubblici
+        logger.error("Resoconto personale non disponibile.")
+        section = "⚠️ Non sono riuscito a leggere le tue posizioni."
+
+    return format_brief(today, build_agenda(today), section)
+
+
+async def check_price_alerts(bot: Bot, chat_id: int) -> int:
+    """Controlla avvisi e livelli d'uscita. Restituisce quanti sono scattati."""
+
+    data, message = await load_personal(bot, chat_id)
+
+    if not data.tickers:
+        return 0
+
+    quotes = await asyncio.to_thread(personal.fetch_quotes, data.tickers)
+    updated, triggered = personal.check_prices(data, quotes)
+
+    for item in triggered:
+        await bot.send_message(
+            chat_id, format_triggered(item), parse_mode=ParseMode.HTML
+        )
+
+    if updated != data:
+        await save_personal(bot, chat_id, updated, message)
+
+    return len(triggered)
+
+
+async def listen_once(settings: BotSettings) -> int:
+    """
+    Risponde ai messaggi in attesa, controlla i prezzi e termina.
+
+    Telegram conserva i messaggi non letti per 24 ore: basta passare più
+    spesso di così. Ogni messaggio viene confermato dopo la risposta.
+    """
+
+    if not settings.chat_ids:
+        raise ValueError("Imposta TELEGRAM_CHAT_ID per ascoltare i messaggi.")
+
+    application = build_application(replace(settings, report_time=None))
+
+    async with application:
+        bot = application.bot
+        updates = await bot.get_updates(timeout=0, allowed_updates=["message"])
+
+        if updates:
+            await _post_init(application)
+
+        for update in updates:
+            await application.process_update(update)
+            await bot.get_updates(offset=update.update_id + 1, limit=1, timeout=0)
+
+        for chat_id in settings.chat_ids:
+            try:
+                await check_price_alerts(bot, chat_id)
+            except Exception as error:  # noqa: BLE001 - come sopra
+                logger.error("Avvisi non controllati (%s).", type(error).__name__)
+
+    logger.info("Messaggi elaborati: %d.", len(updates))
+
+    return len(updates)
+
+
 async def send_signals_once(settings: BotSettings, force: bool = False) -> bool:
     """
     Aggiorna il portafoglio simulato e invia report e segnali.
@@ -858,9 +1167,14 @@ async def send_signals_once(settings: BotSettings, force: bool = False) -> bool:
         format_ratings(result),
     ]
 
-    silent = is_quiet_hour(datetime.now(settings.timezone))
+    now = datetime.now(settings.timezone)
+    silent = is_quiet_hour(now)
 
     async with Bot(settings.token) as bot:
+        for chat_id in settings.chat_ids:
+            brief = await build_brief(bot, chat_id, now.date())
+            await _send_to_chats(bot, [chat_id], brief, silent=silent)
+
         for message in messages:
             await _send_to_chats(bot, settings.chat_ids, message, silent=silent)
 
@@ -903,6 +1217,13 @@ def build_application(settings: BotSettings) -> Application:
     application.add_handler(CommandHandler("segnali", signals_command))
     application.add_handler(CommandHandler("portafoglio", portfolio_command))
     application.add_handler(CommandHandler("regole", rules_command))
+    application.add_handler(CommandHandler("posizioni", holdings_command))
+    application.add_handler(CommandHandler("posizione", holding_command))
+    application.add_handler(CommandHandler("uscita", stop_command))
+    application.add_handler(CommandHandler("chiudi", close_command))
+    application.add_handler(CommandHandler("avvisa", alert_command))
+    application.add_handler(CommandHandler("togli", unalert_command))
+    application.add_handler(CommandHandler("agenda", agenda_command))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, text_message)
     )
@@ -957,6 +1278,11 @@ def main(argv: list[str] | None = None) -> None:
         "simulato e termina.",
     )
     parser.add_argument(
+        "--ascolta",
+        action="store_true",
+        help="Risponde ai messaggi in attesa, controlla gli avvisi e termina.",
+    )
+    parser.add_argument(
         "--forza",
         action="store_true",
         help="Invia anche se non ci sono sedute nuove.",
@@ -978,6 +1304,15 @@ def main(argv: list[str] | None = None) -> None:
         settings = load_settings()
     except ValueError as error:
         raise SystemExit(f"Configurazione non valida: {error}") from None
+
+    if args.ascolta:
+        # Su GitHub i log sono pubblici: niente titoli cercati in chat.
+        for name in ("yfinance", "financial_watchlist.data_provider"):
+            logging.getLogger(name).setLevel(logging.CRITICAL)
+        logging.getLogger("financial_watchlist.analyzer").setLevel(logging.WARNING)
+
+        asyncio.run(listen_once(settings))
+        return
 
     if args.invia_report or args.invia_segnali:
         send = send_signals_once if args.invia_segnali else send_report_once
