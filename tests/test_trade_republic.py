@@ -128,6 +128,7 @@ def test_ricerca_su_yahoo(monkeypatch):
 
     assert tr.find_ticker(APPLE) == "AAPL"
     assert tr.find_ticker(BOND) is None
+    assert tr.find_ticker("US02079K3059") == "GOOGL"
 
 
 def test_invio_del_file_al_bot(talk, yahoo, caplog):  # noqa: F811

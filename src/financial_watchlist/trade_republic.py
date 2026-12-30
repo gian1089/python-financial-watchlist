@@ -22,6 +22,9 @@ RESTO = 1e-6
 # Yahoo Finance non ha le quotazioni delle singole obbligazioni.
 SENZA_PREZZI = {"BOND": "obbligazione"}
 
+# Yahoo Finance non trova le due classi di Alphabet a partire dall'ISIN.
+ISIN_NOTI = {"US02079K3059": "GOOGL", "US02079K1079": "GOOG"}
+
 # Scarto dall'ultima operazione oltre il quale il titolo trovato è sospetto.
 SCARTO_MAX = 0.4
 
@@ -156,6 +159,9 @@ def choose_symbol(isin: str, symbols: list[str]) -> str | None:
 
 def find_ticker(isin: str) -> str | None:
     """Codice Yahoo Finance a partire dall'ISIN."""
+
+    if isin in ISIN_NOTI:
+        return ISIN_NOTI[isin]
 
     import yfinance as yf
 
