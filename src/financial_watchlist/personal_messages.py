@@ -12,6 +12,7 @@ from financial_watchlist.personal import (
     Quote,
     Triggered,
 )
+from financial_watchlist.trade_republic import Export, ImportResult
 
 AIUTO_PERSONALE = (
     "Prezzi sempre in <b>euro</b>. Puoi scrivere il nome o il codice:\n"
@@ -19,7 +20,9 @@ AIUTO_PERSONALE = (
     "<code>/uscita Eni 13,10</code> (cambia il livello d'uscita)\n"
     "<code>/chiudi Eni</code>\n"
     "<code>/avvisa Nvidia sotto 120</code>\n"
-    "<code>/togli Nvidia</code> (toglie l'avviso)"
+    "<code>/togli Nvidia</code> (toglie l'avviso)\n"
+    "Oppure mandami il CSV delle operazioni di <b>Trade Republic</b>: "
+    "le posizioni le aggiorno io."
 )
 
 
@@ -121,6 +124,46 @@ def format_personal(
         lines += [format_alert(a, quotes.get(a.ticker)) for a in data.avvisi]
 
     return "\n".join(lines).rstrip()
+
+
+def format_import(export: Export, result: ImportResult) -> str:
+    """Esito della lettura del file di Trade Republic."""
+
+    lines = [
+        "✅ <b>Portafoglio letto da Trade Republic</b>",
+        f"Operazioni dal {export.dal:%d/%m/%Y} al {export.al:%d/%m/%Y}.",
+    ]
+
+    if result.tolte:
+        lines.append(f"🗑 Tolte perché vendute: {_escape(', '.join(result.tolte))}.")
+
+    if result.non_seguite:
+        lines.append(
+            f"⚪ Non le seguo, perché non trovo il prezzo: "
+            f"{_escape(', '.join(result.non_seguite))}."
+        )
+
+    if result.sospette:
+        lines.append(
+            f"⚠️ Prezzo lontano dalla tua ultima operazione, da controllare: "
+            f"{_escape(', '.join(result.sospette))}."
+        )
+
+    if export.dubbi:
+        lines.append(
+            f"⚠️ Movimenti che non so leggere, controlla la quantità: "
+            f"{_escape(', '.join(export.dubbi))}."
+        )
+
+    lines += [
+        "",
+        format_personal(result.dati, result.quotazioni),
+        "",
+        "<i>I livelli d'uscita nuovi sono indicativi, calcolati da quanto oscilla "
+        "il titolo. Per cambiarli: /uscita</i>",
+    ]
+
+    return "\n".join(lines)
 
 
 def format_agenda(events: list[Event], today: date, outdated: bool = False) -> str:

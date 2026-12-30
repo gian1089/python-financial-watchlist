@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **124 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
+Il progetto dispone attualmente di **168 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
@@ -202,6 +202,14 @@ Da quel momento il bot risponde solo alle chat indicate in `TELEGRAM_CHAT_ID` e 
 | `/segnali` | Segnali long e short dell'ultima seduta |
 | `/portafoglio` | Portafoglio simulato |
 | `/regole` | Stato delle regole long e short |
+| `/posizioni` | Le tue posizioni e gli avvisi di prezzo |
+| `/posizione Eni 50 14,20` | Inserisce una posizione: quantità e prezzo medio in euro |
+| `/uscita Eni 13,10` | Cambia il livello d'uscita |
+| `/chiudi Eni` | Toglie una posizione |
+| *file CSV* | Aggiorna le posizioni dall'esportazione delle operazioni di Trade Republic |
+| `/avvisa Nvidia sotto 120` | Avviso di prezzo, `sotto` o `sopra` |
+| `/togli Nvidia` | Toglie l'avviso |
+| `/agenda` | Borse chiuse e dati importanti dei prossimi 7 giorni |
 | `/aiuto` | Elenco dei comandi |
 
 Scrivere solo il ticker (es. `ENI.MI`) equivale a `/analizza`.
@@ -213,7 +221,16 @@ Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` 
 ### Dove farlo girare
 
 - **PC o computer Linux sempre acceso**: `python bot.py`. Il bot contatta Telegram in uscita, quindi non serve aprire porte sul router e funziona da qualsiasi posto. Per Linux c'è un servizio systemd di esempio in `deploy/financial-watchlist-bot.service`.
-- **Senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-segnali` su GitHub Actions dopo ogni giorno di borsa; con "Run workflow" il messaggio arriva subito. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. In questa modalità i comandi interattivi non sono disponibili e la watchlist è quella del file `data/watchlist.csv` nel repository. GitHub può avviare i workflow pianificati con ore di ritardo: dalle 22 alle 8 i messaggi arrivano senza suoneria.
+- **Senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-segnali` su GitHub Actions dopo ogni giorno di borsa; con "Run workflow" il messaggio arriva subito. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. I messaggi scritti al bot li gestisce `.github/workflows/telegram-ascolto.yml` con `python bot.py --ascolta`: passa ogni mezz'ora nei giorni feriali, quindi le risposte non sono immediate. La watchlist è quella del file `data/watchlist.csv` nel repository. GitHub può avviare i workflow pianificati con ore di ritardo: dalle 22 alle 8 i messaggi arrivano senza suoneria.
+
+## Posizioni personali e agenda
+
+- Il resoconto quotidiano si apre con le posizioni, gli avvisi di prezzo e l'agenda dei prossimi 7 giorni.
+- **Privacy**: posizioni e avvisi non entrano mai nel repository. Il bot li scrive in un messaggio fissato nella chat privata e li rilegge da lì; nei log non compaiono titoli né importi.
+- **Trade Republic**: inviando al bot il CSV delle operazioni (app, estratti conto) le posizioni si aggiornano da sole, con il prezzo medio ponderato senza commissioni. Serve l'esportazione dal primo giorno. I livelli d'uscita già scelti restano, le posizioni di altri broker non vengono toccate e il bot cancella il file dalla chat, perché contiene IBAN e nomi. Le obbligazioni non sono seguite: Yahoo Finance non ne ha i prezzi.
+- Se non indichi un livello d'uscita, il bot ne propone uno a 3 ATR dal prezzo attuale. È indicativo e non è stato provato sullo storico. Il bot avvisa e non vende.
+- Le date in `data/agenda.csv` vengono dai calendari ufficiali 2027 di NYSE, Borsa Italiana, Federal Reserve, BCE e Bureau of Labor Statistics. A fine anno vanno aggiornate: il bot lo ricorda.
+- Il portafoglio simulato mostra quanto avrebbero reso gli stessi soldi nell'S&P 500 negli stessi giorni, senza costi.
 
 ## Segnali long e short
 
@@ -224,6 +241,7 @@ Il pacchetto `financial_watchlist.longshort` controlla 541 titoli (FTSE MIB, S&P
 | Long | Indice sopra SMA50 e SMA50 sopra SMA200; prezzo > SMA50 > SMA200; più forte dell'indice in 63 sedute; non oltre 1 ATR sopra la SMA20 |
 | Short | Indice sotto SMA50 e SMA50 sotto SMA200; prezzo < SMA50 < SMA200; più debole dell'indice in 63 sedute; non oltre 1 ATR sotto la SMA20 |
 
+- Indice e medie devono distare almeno lo 0,5% tra loro; altrimenti il mercato è GIALLO e non partono segnali.
 - L'ingresso simulato avviene all'apertura successiva. Se il prezzo salta oltre lo stop, l'uscita è al prezzo di apertura e non a quello di stop.
 - I titoli con una trimestrale entro 10 giorni vengono scartati, come quelli con un evento in `data/eventi.csv` (per esempio gli aggiornamenti sulle vendite natalizie di gennaio).
 - Importi, perdita massima, costi e interruttori sono in `data/strategia.json`. I costi sono ipotesi: vanno adattati al proprio broker.
@@ -237,8 +255,8 @@ Esito del 30/12/2026 su 541 titoli, per operazione da 500 EUR nel periodo di ver
 
 | | Operazioni | Lordo | Netto | Ingressi senza criterio (netto) | Esito |
 |---|---|---|---|---|---|
-| Long | 10.298 | +2,38% | +0,83% | +1,30% | non superato |
-| Short | 2.577 | −4,18% | −6,12% | −3,04% | non superato |
+| Long | 9.945 | +2,34% | +0,79% | +1,30% | non superato |
+| Short | 1.868 | −9,04% | −11,38% | −4,68% | non superato |
 
 Nemmeno il voto tecnico prevede l'andamento: dal 2017 i titoli da 7/7 hanno reso +1,13% nelle 20 sedute successive, 0,02 punti meno della media di tutti i titoli.
 

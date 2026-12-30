@@ -20,6 +20,7 @@ Comandi disponibili:
     /aiuto               elenco dei comandi
 
 Scrivere solo il ticker (es. ENI.MI) equivale a /analizza.
+Inviare il CSV delle operazioni di Trade Republic aggiorna le posizioni.
 
 Il bot può inoltre inviare un riepilogo automatico nei giorni feriali
 e, con l'opzione --invia-report, inviare un solo report e terminare
@@ -52,6 +53,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pandas as pd
 from telegram import Bot, BotCommand, Update
 from telegram.constants import ChatAction, ParseMode
+from telegram.error import TelegramError
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -60,7 +62,7 @@ from telegram.ext import (
     filters,
 )
 
-from financial_watchlist import personal
+from financial_watchlist import personal, trade_republic
 from financial_watchlist.agenda import load_agenda, needs_update, upcoming
 from financial_watchlist.analyzer import analyze_ticker
 from financial_watchlist.config import PROJECT_ROOT
@@ -80,6 +82,7 @@ from financial_watchlist.personal_messages import (
     format_alert,
     format_brief,
     format_holding,
+    format_import,
     format_personal,
     format_triggered,
 )
@@ -95,6 +98,9 @@ logger = logging.getLogger(__name__)
 
 # Limite Telegram: 4096 caratteri per messaggio.
 MAX_MESSAGE_LENGTH = 4000
+
+# Un'esportazione con migliaia di operazioni resta ben sotto.
+MAX_FILE_BYTES = 5_000_000
 
 DEFAULT_REPORT_TIME = "18:00"
 DEFAULT_TIMEZONE = "Europe/Rome"
@@ -834,7 +840,7 @@ async def holding_command(update, context, text: str) -> None:
     proposed = stop is None
 
     if proposed:
-        stop = max(quote.prezzo - personal.USCITA_ATR * quote.atr, quote.prezzo * 0.5)
+        stop = personal.proposed_stop(quote)
 
     data, message = await load_personal(context.bot, update.effective_chat.id)
     replaced = any(h.ticker == ticker for h in data.posizioni)
@@ -947,6 +953,50 @@ async def holdings_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     )
 
     await _reply(update, format_personal(data, quotes, notes))
+
+
+@authorized
+async def document_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Aggiorna le posizioni dal CSV delle operazioni di Trade Republic."""
+
+    message, chat_id = update.effective_message, update.effective_chat.id
+    document = message.document
+
+    if not (document.file_name or "").lower().endswith(".csv"):
+        await _reply(
+            update, "So leggere solo il CSV delle operazioni di Trade Republic."
+        )
+        return
+
+    if (document.file_size or 0) > MAX_FILE_BYTES:
+        await _reply(update, "Il file è troppo grande per essere un'esportazione.")
+        return
+
+    try:
+        content = await (await document.get_file()).download_as_bytearray()
+        export = trade_republic.parse_export(bytes(content).decode("utf-8-sig"))
+        data, pinned = await load_personal(context.bot, chat_id)
+        result = await _run_blocking(context, trade_republic.merge, data, export)
+        await save_personal(context.bot, chat_id, result.dati, pinned)
+    except UnicodeDecodeError:
+        await _reply(update, "Non riesco a leggere il file: esportalo di nuovo.")
+        return
+    except ValueError as error:
+        await _reply(update, f"{_escape(error)}\nNon ho cambiato nulla.")
+        return
+    except Exception as error:  # noqa: BLE001 - il motivo non va nei log pubblici
+        logger.error("File non elaborato (%s).", type(error).__name__)
+        await _reply(update, "⚠️ Non sono riuscito a leggere il file. Riprova tra poco.")
+        return
+
+    await _reply(update, format_import(export, result))
+
+    # Il file contiene IBAN e nomi: meglio non lasciarlo nella chat.
+    try:
+        await context.bot.delete_message(chat_id, message.message_id)
+        await _reply(update, "🔒 Ho cancellato il file da questa chat: contiene IBAN e nomi.")
+    except TelegramError:
+        await _reply(update, "🔒 Cancella tu il file da questa chat: contiene IBAN e nomi.")
 
 
 def build_agenda(today: date) -> str:
@@ -1224,6 +1274,7 @@ def build_application(settings: BotSettings) -> Application:
     application.add_handler(CommandHandler("avvisa", alert_command))
     application.add_handler(CommandHandler("togli", unalert_command))
     application.add_handler(CommandHandler("agenda", agenda_command))
+    application.add_handler(MessageHandler(filters.Document.ALL, document_message))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, text_message)
     )
