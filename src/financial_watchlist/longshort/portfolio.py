@@ -49,6 +49,8 @@ class ClosedTrade:
     motivo: str
     netto_pct: float
     netto_eur: float
+    # Quanto avrebbe reso lo stesso importo nell'S&P 500 negli stessi giorni.
+    indice_eur: float | None = None
 
 
 @dataclass
@@ -74,10 +76,32 @@ class OpenView:
     stop: float = float("nan")
     sedute: int = 0
     netto_pct: float = 0.0
+    indice_eur: float | None = None
 
     @property
     def netto_eur(self) -> float:
         return self.netto_pct * self.posizione.importo_eur
+
+
+def benchmark_gain(
+    index: pd.Series | None, start: pd.Timestamp, end: pd.Timestamp, amount: float
+) -> float | None:
+    """
+    Guadagno in euro di amount investito nell'indice tra start ed end.
+
+    Parte dalla chiusura precedente l'ingresso, che avviene all'apertura.
+    Senza costi, dividendi e cambio.
+    """
+
+    if index is None:
+        return None
+
+    before, until = index[index.index < start], index[index.index <= end]
+
+    if before.empty or until.empty:
+        return None
+
+    return float(amount * (until.iloc[-1] / before.iloc[-1] - 1))
 
 
 def load_state(path: Path = FILE_PORTAFOGLIO) -> State:
@@ -104,7 +128,10 @@ def save_state(state: State, path: Path = FILE_PORTAFOGLIO) -> None:
 
 
 def update_position(
-    position: Position, prices: Prices, costs: Costs
+    position: Position,
+    prices: Prices,
+    costs: Costs,
+    benchmark: pd.Series | None = None,
 ) -> ClosedTrade | OpenView:
     if position.ticker not in prices.close.columns:
         return OpenView(position, in_attesa=True)
@@ -124,6 +151,10 @@ def update_position(
         start, position.stop_pct, outcome, costs, position.importo_eur,
     )
 
+    index_gain = benchmark_gain(
+        benchmark, trade.ingresso, trade.uscita, position.importo_eur
+    )
+
     if outcome.chiusa:
         return ClosedTrade(
             ticker=position.ticker,
@@ -135,6 +166,7 @@ def update_position(
             motivo=trade.motivo,
             netto_pct=round(trade.netto, 5),
             netto_eur=round(trade.netto * position.importo_eur, 2),
+            indice_eur=None if index_gain is None else round(index_gain, 2),
         )
 
     return OpenView(
@@ -145,6 +177,7 @@ def update_position(
         stop=stop_price(trade.prezzo_ingresso, position.stop_pct, position.lato),
         sedute=trade.sedute,
         netto_pct=trade.netto,
+        indice_eur=index_gain,
     )
 
 
@@ -154,13 +187,16 @@ def update_portfolio(
     """Aggiorna lo stato e restituisce operazioni appena chiuse e aperte."""
 
     closed, views = [], []
+    benchmark = prices["US"].index if "US" in prices else None
 
     for position in state.aperte:
         if position.mercato not in prices:
             views.append(OpenView(position, in_attesa=True))
             continue
 
-        result = update_position(position, prices[position.mercato], costs)
+        result = update_position(
+            position, prices[position.mercato], costs, benchmark
+        )
 
         if isinstance(result, ClosedTrade):
             closed.append(result)
