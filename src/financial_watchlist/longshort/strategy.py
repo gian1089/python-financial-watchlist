@@ -20,6 +20,9 @@ from financial_watchlist.longshort.params import LONG, SHORT
 
 SEDUTE_FORZA = 63
 
+# Distanza minima, in frazione, tra indice e SMA50 e tra SMA50 e SMA200.
+FASCIA_NEUTRA = 0.005
+
 VERDE, GIALLO, ROSSO = 1, 0, -1
 REGIME_NOMI = {VERDE: "VERDE", GIALLO: "GIALLO", ROSSO: "ROSSO"}
 
@@ -56,13 +59,20 @@ def average_true_range(prices: Prices, window: int = 14) -> pd.DataFrame:
 
 
 def market_regime(index: pd.Series) -> pd.Series:
-    """Termometro di mercato calcolato sull'indice."""
+    """
+    Termometro di mercato calcolato sull'indice.
+
+    Quando indice e medie quasi coincidono bastano pochi punti per passare
+    da VERDE a ROSSO da un giorno all'altro: dentro la fascia neutra il
+    mercato è GIALLO e non partono segnali.
+    """
 
     sma50, sma200 = _sma(index, 50), _sma(index, 200)
+    price_gap, trend_gap = index / sma50 - 1, sma50 / sma200 - 1
 
     regime = pd.Series(GIALLO, index=index.index)
-    regime[(index > sma50) & (sma50 > sma200)] = VERDE
-    regime[(index < sma50) & (sma50 < sma200)] = ROSSO
+    regime[(price_gap > FASCIA_NEUTRA) & (trend_gap > FASCIA_NEUTRA)] = VERDE
+    regime[(price_gap < -FASCIA_NEUTRA) & (trend_gap < -FASCIA_NEUTRA)] = ROSSO
 
     return regime
 

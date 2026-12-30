@@ -139,6 +139,20 @@ def test_long_solo_con_mercato_verde_e_short_solo_con_mercato_rosso():
     assert not entry_signals(down, fd, LONG, wide).to_numpy().any()
 
 
+def test_indice_a_ridosso_delle_medie_e_giallo():
+    """Caso reale del 29/12/2026: S&P 500 a mezzo punto dalla sua media."""
+
+    from financial_watchlist.longshort.strategy import GIALLO, market_regime
+
+    dates = pd.bdate_range("2025-01-01", periods=300)
+    flat = pd.Series(7400.0, dates)
+
+    for last in (7393.4, 7412.0):
+        index = flat.copy()
+        index.iloc[-1] = last
+        assert market_regime(index).iloc[-1] == GIALLO
+
+
 def test_prezzo_troppo_esteso_non_da_segnale():
     prices = make_prices({"SU": trend(400, 0.01)}, trend(400, 0.0005), spread=0.001)
     features = compute_features(prices)

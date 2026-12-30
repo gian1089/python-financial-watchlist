@@ -154,12 +154,12 @@ def format_daily(result: DailyResult, state: State, strategy: Strategy) -> str:
         lines += format_signals(trial, strategy)
 
     if not result.segnali:
-        lines += [
-            "",
-            "Nessun titolo nuovo ha superato tutti i filtri: "
-            "restano le posizioni già aperte.",
-            "",
-        ]
+        if result.termometro and set(result.termometro.values()) == {"GIALLO"}:
+            reason = "Mercato incerto: oggi il bot non cerca segnali nuovi."
+        else:
+            reason = "Nessun titolo nuovo ha superato tutti i filtri."
+
+        lines += ["", reason, ""]
 
     if result.scartati:
         lines += [

@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **124 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
+Il progetto dispone attualmente di **125 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
@@ -224,6 +224,7 @@ Il pacchetto `financial_watchlist.longshort` controlla 541 titoli (FTSE MIB, S&P
 | Long | Indice sopra SMA50 e SMA50 sopra SMA200; prezzo > SMA50 > SMA200; più forte dell'indice in 63 sedute; non oltre 1 ATR sopra la SMA20 |
 | Short | Indice sotto SMA50 e SMA50 sotto SMA200; prezzo < SMA50 < SMA200; più debole dell'indice in 63 sedute; non oltre 1 ATR sotto la SMA20 |
 
+- Indice e medie devono distare almeno lo 0,5% tra loro; altrimenti il mercato è GIALLO e non partono segnali.
 - L'ingresso simulato avviene all'apertura successiva. Se il prezzo salta oltre lo stop, l'uscita è al prezzo di apertura e non a quello di stop.
 - I titoli con una trimestrale entro 10 giorni vengono scartati, come quelli con un evento in `data/eventi.csv` (per esempio gli aggiornamenti sulle vendite natalizie di gennaio).
 - Importi, perdita massima, costi e interruttori sono in `data/strategia.json`. I costi sono ipotesi: vanno adattati al proprio broker.

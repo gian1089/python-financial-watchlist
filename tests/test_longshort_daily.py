@@ -173,6 +173,11 @@ def test_messaggi():
     assert "Nessun titolo nuovo" in empty and "&lt;x&gt;" in empty
     assert "solo simulazione" in format_rules(strat)
 
+    flat = make_prices({"A": trend(400, 0.001)}, np.full(400, 7400.0))
+    state = State()
+    yellow = format_daily(run(state, flat), state, strat)
+    assert "mercato GIALLO" in yellow and "non cerca segnali nuovi" in yellow
+
 
 def test_tutti_i_titoli_con_un_voto_compaiono_nel_messaggio():
     from financial_watchlist.telegram_bot import split_message

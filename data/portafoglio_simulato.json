@@ -1,9 +1,6 @@
 {
  "inizio": "2026-12-29",
- "ultime_sedute": {
-  "IT": "2026-12-29",
-  "US": "2026-12-29"
- },
+ "ultime_sedute": {},
  "aperte": [
   {
    "ticker": "LMT",
@@ -34,106 +31,6 @@
    "stop_pct": 0.041454,
    "sedute_max": 60,
    "importo_eur": 500
-  },
-  {
-   "ticker": "SNDK",
-   "nome": "Sandisk",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.2906,
-   "sedute_max": 20,
-   "importo_eur": 138
-  },
-  {
-   "ticker": "INTC",
-   "nome": "Intel",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.183957,
-   "sedute_max": 20,
-   "importo_eur": 217
-  },
-  {
-   "ticker": "COIN",
-   "nome": "Coinbase",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.197998,
-   "sedute_max": 20,
-   "importo_eur": 202
-  },
-  {
-   "ticker": "TER",
-   "nome": "Teradyne",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.218438,
-   "sedute_max": 20,
-   "importo_eur": 183
-  },
-  {
-   "ticker": "LRCX",
-   "nome": "Lam Research",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.197202,
-   "sedute_max": 20,
-   "importo_eur": 203
-  },
-  {
-   "ticker": "AMAT",
-   "nome": "Applied Materials",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.187398,
-   "sedute_max": 20,
-   "importo_eur": 213
-  },
-  {
-   "ticker": "TWLO",
-   "nome": "Twilio",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.1421,
-   "sedute_max": 20,
-   "importo_eur": 281
-  },
-  {
-   "ticker": "MRVL",
-   "nome": "Marvell Technology",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.20081,
-   "sedute_max": 20,
-   "importo_eur": 199
-  },
-  {
-   "ticker": "NOW",
-   "nome": "ServiceNow",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.125387,
-   "sedute_max": 20,
-   "importo_eur": 319
-  },
-  {
-   "ticker": "NVDA",
-   "nome": "Nvidia",
-   "mercato": "US",
-   "lato": "short",
-   "segnale": "2026-12-29",
-   "stop_pct": 0.170817,
-   "sedute_max": 20,
-   "importo_eur": 234
   }
  ],
  "chiuse": []
