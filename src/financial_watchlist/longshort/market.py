@@ -16,6 +16,9 @@ FILE_UNIVERSO = DATA_DIR / "universo.csv"
 
 FIELDS = ("Open", "High", "Low", "Close")
 
+# Titoli per richiesta: blocchi piccoli danno meno errori con liste lunghe.
+BLOCCO = 100
+
 
 @dataclass(frozen=True)
 class Market:
@@ -124,7 +127,7 @@ def build_prices(raw: pd.DataFrame, market: Market, now: datetime) -> Prices:
     )
 
 
-def download(tickers: list[str], **kwargs) -> pd.DataFrame:
+def download(tickers: list[str], threads: bool = True, **kwargs) -> pd.DataFrame:
     import yfinance as yf
 
     # Prezzi corretti per dividendi e frazionamenti, uguali in prova e dal vivo.
@@ -133,7 +136,7 @@ def download(tickers: list[str], **kwargs) -> pd.DataFrame:
         auto_adjust=True,
         group_by="column",
         progress=False,
-        threads=True,
+        threads=threads,
         **kwargs,
     )
 
@@ -147,14 +150,20 @@ def fetch_prices(
     market = MARKETS[code]
     tickers = universe.loc[universe["Mercato"] == code, "Ticker"].tolist()
 
-    raw = download(tickers + [market.indice], **kwargs)
+    wanted = [market.indice] + tickers
+    blocks = [
+        download(wanted[i : i + BLOCCO], **kwargs)
+        for i in range(0, len(wanted), BLOCCO)
+    ]
+    raw = pd.concat([b for b in blocks if not b.empty], axis=1)
 
-    # Yahoo ogni tanto salta qualche titolo: un secondo tentativo mirato.
+    # Yahoo ogni tanto salta qualche titolo: un secondo tentativo mirato,
+    # uno alla volta per non bloccare la cache di yfinance.
     close = raw["Close"]
-    failed = [t for t in tickers if t not in close or close[t].isna().all()]
+    failed = [t for t in wanted if t not in close or close[t].isna().all()]
 
     if failed:
-        retry = download(failed, **kwargs)
+        retry = download(failed, threads=False, **kwargs)
 
         if not retry.empty:
             raw = raw.drop(columns=failed, level=1, errors="ignore")

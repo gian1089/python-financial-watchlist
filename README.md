@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **120 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
+Il progetto dispone attualmente di **125 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
@@ -217,13 +217,14 @@ Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` 
 
 ## Segnali long e short
 
-Il pacchetto `financial_watchlist.longshort` cerca segnali su 140 titoli (FTSE MIB e grandi società USA, in `data/universo.csv`) e li segue in un **portafoglio simulato**. Non invia ordini a nessun broker.
+Il pacchetto `financial_watchlist.longshort` controlla 541 titoli (FTSE MIB, S&P 500 e Abercrombie & Fitch, in `data/universo.csv`), dà a ognuno il voto tecnico da 0 a 7, cerca i segnali e li segue in un **portafoglio simulato**. Non invia ordini a nessun broker.
 
 | Lato | Condizioni di ingresso |
 |---|---|
 | Long | Indice sopra SMA50 e SMA50 sopra SMA200; prezzo > SMA50 > SMA200; più forte dell'indice in 63 sedute; non oltre 1 ATR sopra la SMA20 |
 | Short | Indice sotto SMA50 e SMA50 sotto SMA200; prezzo < SMA50 < SMA200; più debole dell'indice in 63 sedute; non oltre 1 ATR sotto la SMA20 |
 
+- Indice e medie devono distare almeno lo 0,5% tra loro; altrimenti il mercato è GIALLO e non partono segnali.
 - L'ingresso simulato avviene all'apertura successiva. Se il prezzo salta oltre lo stop, l'uscita è al prezzo di apertura e non a quello di stop.
 - I titoli con una trimestrale entro 10 giorni vengono scartati, come quelli con un evento in `data/eventi.csv` (per esempio gli aggiornamenti sulle vendite natalizie di gennaio).
 - Importi, perdita massima, costi e interruttori sono in `data/strategia.json`. I costi sono ipotesi: vanno adattati al proprio broker.
@@ -233,12 +234,14 @@ Il pacchetto `financial_watchlist.longshort` cerca segnali su 140 titoli (FTSE M
 
 `python -m financial_watchlist.longshort.backtest` sceglie stop e durata sui dati fino al 2016 e misura la scelta, una volta sola, su quelli dal 2017. Un lato passa ad `attivo` solo se dopo i costi guadagna, si distingue dal caso e fa meglio di ingressi senza criterio sugli stessi titoli.
 
-Esito del 29/12/2026, per operazione da 500 EUR nel periodo di verifica:
+Esito del 30/12/2026 su 541 titoli, per operazione da 500 EUR nel periodo di verifica:
 
 | | Operazioni | Lordo | Netto | Ingressi senza criterio (netto) | Esito |
 |---|---|---|---|---|---|
-| Long | 2.767 | +2,79% | +1,30% | +1,52% | non superato |
-| Short | 755 | −2,74% | −4,59% | −2,99% | non superato |
+| Long | 9.945 | +2,34% | +0,79% | +1,30% | non superato |
+| Short | 1.868 | −9,04% | −11,38% | −4,68% | non superato |
+
+Nemmeno il voto tecnico prevede l'andamento: dal 2017 i titoli da 7/7 hanno reso +1,13% nelle 20 sedute successive, 0,02 punti meno della media di tutti i titoli.
 
 Entrambi i lati restano quindi in sola simulazione. Riprovare molte varianti finché una supera la verifica non sarebbe una conferma: con abbastanza tentativi qualcuna passa per caso.
 

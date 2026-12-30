@@ -6,10 +6,16 @@ from datetime import date
 from financial_watchlist.longshort.daily import DailyResult, Signal
 from financial_watchlist.longshort.engine import direction
 from financial_watchlist.longshort.market import MARKETS
-from financial_watchlist.longshort.params import LONG, SIDES, Strategy
+from financial_watchlist.longshort.params import SIDES, Strategy
 from financial_watchlist.longshort.portfolio import ClosedTrade, OpenView, State
+from financial_watchlist.longshort.score import VOTO_MASSIMO
 
 ICONA_LATO = {"long": "🔼", "short": "🔽"}
+NOTA_VOTO = (
+    "Il voto descrive il momento e non prevede il futuro: dal 2017 i titoli da "
+    "7/7 non sono saliti più degli altri nelle 20 sedute successive."
+)
+
 ICONA_TERMOMETRO = {"VERDE": "🟢", "GIALLO": "🟡", "ROSSO": "🔴"}
 
 
@@ -36,27 +42,34 @@ def _day(value) -> str:
 def format_signal(signal: Signal, strategy: Strategy) -> str:
     currency = MARKETS[signal.mercato].valuta
     at_stop = signal.importo_eur * signal.stop_pct
-    at_gap = signal.importo_eur * strategy.salto_stress_pct
-    strong = "più forte" if signal.forza >= 0 else "più debole"
-    jump = "ribasso" if signal.lato == LONG else "rialzo"
+    report = f" · conti il {_day(signal.conti)}" if signal.conti else ""
 
-    lines = [
+    return (
         f"{ICONA_LATO[signal.lato]} <b>{signal.lato.upper()} · {_escape(signal.nome)}</b>"
-        f" ({_escape(signal.ticker)})",
-        f"Prezzo {_number(signal.prezzo)} {currency} · stop {_number(signal.stop)}"
-        f" ({_signed(-direction(signal.lato) * signal.stop_pct * 100)}%)"
-        f" · massimo {signal.sedute_max} sedute",
-        f"{_number(signal.importo_eur, 0)} € · allo stop perde circa {_number(at_stop, 0)} €"
-        f", con un salto del {strategy.salto_stress_pct:.0%} al {jump}"
-        f" circa {_number(at_gap, 0)} €",
-        f"Perché: {strong} dell'indice di {_number(abs(signal.forza) * 100, 0)} punti"
-        " in tre mesi, tendenza e mercato nella stessa direzione",
+        f" ({_escape(signal.ticker)}) · {_number(signal.prezzo)} {currency}\n"
+        f"Stop {_number(signal.stop)}"
+        f" ({_signed(-direction(signal.lato) * signal.stop_pct * 100)}%),"
+        f" perdita circa {_number(at_stop, 0)} € su {_number(signal.importo_eur, 0)} €"
+        f" · forza {_signed(signal.forza * 100, 0)}{report}"
+    )
+
+
+def format_signals(signals: list[Signal], strategy: Strategy) -> list[str]:
+    lines = []
+
+    for signal in signals:
+        lines += [format_signal(signal, strategy), ""]
+
+    gap = strategy.importo_max_eur * strategy.salto_stress_pct
+    lines += [
+        "<i>Forza: punti in più o in meno dell'indice in tre mesi. "
+        f"Con un salto di prezzo contrario del {strategy.salto_stress_pct:.0%} "
+        f"{_number(strategy.importo_max_eur, 0)} € ne perdono circa "
+        f"{_number(gap, 0)}, anche con lo stop.</i>",
+        "",
     ]
 
-    if signal.conti:
-        lines.append(f"Prossimi conti: {_day(signal.conti)}")
-
-    return "\n".join(lines)
+    return lines
 
 
 def format_open(view: OpenView) -> str:
@@ -100,7 +113,13 @@ def format_portfolio(state: State, views: list[OpenView]) -> str:
 
 
 def format_daily(result: DailyResult, state: State, strategy: Strategy) -> str:
-    lines = ["<b>📈 Long e short</b>"]
+    count = len(result.segnali)
+    lines = [
+        "<b>📈 Long e short</b>",
+        f"<b>{result.controllati}</b> titoli controllati · "
+        f"<b>{count}</b> {'segnale nuovo' if count == 1 else 'segnali nuovi'} · "
+        f"<b>{len(result.aperte)}</b> posizioni simulate",
+    ]
 
     for code, colour in result.termometro.items():
         lines.append(
@@ -110,13 +129,20 @@ def format_daily(result: DailyResult, state: State, strategy: Strategy) -> str:
 
     lines += [f"⚠️ {_escape(error)}" for error in result.errori]
 
+    if result.senza_prezzo:
+        names = ", ".join(result.senza_prezzo[:5])
+        more = len(result.senza_prezzo) - 5
+        lines.append(
+            f"⚠️ Senza dati sufficienti: {_escape(names)}"
+            + (f" e altri {more}" if more > 0 else "")
+        )
+
     verified = [s for s in result.segnali if s.verificato]
     trial = [s for s in result.segnali if not s.verificato]
 
     if verified:
-        lines += ["", "<b>Segnali</b>"]
-        for signal in verified:
-            lines += [format_signal(signal, strategy), ""]
+        lines += ["", "<b>Segnali</b>", ""]
+        lines += format_signals(verified, strategy)
 
     if trial:
         lines += [
@@ -125,11 +151,15 @@ def format_daily(result: DailyResult, state: State, strategy: Strategy) -> str:
             "<i>Sullo storico queste regole non hanno dimostrato un vantaggio.</i>",
             "",
         ]
-        for signal in trial:
-            lines += [format_signal(signal, strategy), ""]
+        lines += format_signals(trial, strategy)
 
     if not result.segnali:
-        lines += ["", "Nessun segnale nuovo oggi.", ""]
+        if result.termometro and set(result.termometro.values()) == {"GIALLO"}:
+            reason = "Mercato incerto: oggi il bot non cerca segnali nuovi."
+        else:
+            reason = "Nessun titolo nuovo ha superato tutti i filtri."
+
+        lines += ["", reason, ""]
 
     if result.scartati:
         lines += [
@@ -150,6 +180,62 @@ def format_daily(result: DailyResult, state: State, strategy: Strategy) -> str:
     ]
 
     return "\n".join(lines)
+
+
+def format_ratings(result: DailyResult) -> str:
+    """
+    Tutti i titoli controllati, raggruppati per voto.
+
+    Ogni gruppo è un riquadro richiudibile su una riga sola: chi divide i
+    messaggi lunghi spezza tra le righe, e un tag non resta mai aperto.
+    """
+
+    lines = [
+        f"<b>🏷 Tutti i {result.controllati} titoli, per voto</b>",
+        "<i>Il voto conta quante delle 7 condizioni tecniche sono favorevoli. "
+        "Accanto al nome c'è la forza: i punti in più o in meno dell'indice in "
+        "tre mesi. Tocca un riquadro per aprirlo.</i>",
+    ]
+
+    for code, rated in result.voti.items():
+        lines += ["", f"<b>{MARKETS[code].nome}</b> · {len(rated)} titoli"]
+
+        for vote in range(VOTO_MASSIMO, -1, -1):
+            group = [
+                f"{_escape(r.nome)} {_signed(r.forza * 100, 0)}"
+                for r in rated
+                if r.voto == vote
+            ]
+
+            if not group:
+                continue
+
+            lines.append(f"<b>{vote}/{VOTO_MASSIMO}</b> · {len(group)}")
+            lines += [
+                f"<blockquote expandable>{block}</blockquote>"
+                for block in _blocks(group)
+            ]
+
+    lines += ["", f"<i>{NOTA_VOTO}</i>"]
+
+    return "\n".join(lines)
+
+
+def _blocks(items: list[str], limit: int = 3000) -> list[str]:
+    """Unisce le voci con una virgola in blocchi sotto il limite."""
+
+    blocks, current = [], ""
+
+    for item in items:
+        candidate = f"{current}, {item}" if current else item
+
+        if current and len(candidate) > limit:
+            blocks.append(current)
+            current = item
+        else:
+            current = candidate
+
+    return blocks + [current] if current else blocks
 
 
 def format_rules(strategy: Strategy) -> str:

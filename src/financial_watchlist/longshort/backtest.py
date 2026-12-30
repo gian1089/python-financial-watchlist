@@ -42,6 +42,7 @@ from financial_watchlist.longshort.params import (
     load_strategy,
     save_strategy,
 )
+from financial_watchlist.longshort.score import VOTO_MASSIMO, technical_scores
 from financial_watchlist.longshort.strategy import (
     Features,
     compute_features,
@@ -57,6 +58,8 @@ STOP_PROVATI = (2.0, 2.5, 3.0)
 DURATE_PROVATE = (10, 20, 40, 60)
 
 T_MINIMO = 2.0
+
+SEDUTE_VOTO = 20
 
 
 @dataclass(frozen=True)
@@ -234,6 +237,50 @@ def evaluate_side(data: list[MarketData], side: str, strategy: Strategy) -> Side
     )
 
 
+def vote_table(
+    data: list[MarketData],
+    start: pd.Timestamp = INIZIO_VERIFICA,
+    horizon: int = SEDUTE_VOTO,
+) -> pd.DataFrame:
+    """
+    Cosa è successo dopo ogni voto tecnico.
+
+    Per ogni voto misura il rendimento dall'apertura successiva alla chiusura
+    di horizon sedute dopo, meno la media di tutti i titoli dello stesso
+    mercato negli stessi giorni. Usa una seduta ogni horizon, così i periodi
+    non si sovrappongono. I costi non sono inclusi.
+    """
+
+    samples = []
+
+    for item in data:
+        prices = item.prices
+        scores = technical_scores(prices.close)
+        after = prices.close.shift(-horizon) / prices.open.shift(-1) - 1
+        days = scores.index[scores.index >= start][::horizon]
+
+        for day in days:
+            row = pd.DataFrame({"voto": scores.loc[day], "dopo": after.loc[day]})
+            row = row.dropna()
+
+            if row.empty:
+                continue
+
+            row["diff"] = row["dopo"] - row["dopo"].mean()
+            means = row.groupby("voto")[["dopo", "diff"]].mean()
+            means["casi"] = row.groupby("voto").size()
+            samples.append(means.reset_index())
+
+    if not samples:
+        return pd.DataFrame(columns=["voto", "casi", "dopo", "diff", "t"])
+
+    grouped = pd.concat(samples).groupby("voto")
+    table = grouped.agg(casi=("casi", "sum"), dopo=("dopo", "mean"), diff=("diff", "mean"))
+    table["t"] = table["diff"] / (grouped["diff"].std() / np.sqrt(grouped.size()))
+
+    return table.reset_index()
+
+
 def index_growth(prices: Prices, start: pd.Timestamp = INIZIO_VERIFICA) -> float:
     """Crescita annua composta dell'indice nel periodo di verifica."""
 
@@ -327,6 +374,23 @@ def render(
             "",
             yearly_table(r.operazioni),
         ]
+
+    lines += [
+        "",
+        "## Il voto tecnico prevede qualcosa?",
+        "",
+        f"Rendimento nelle {SEDUTE_VOTO} sedute dopo il voto, dal "
+        f"{INIZIO_VERIFICA:%d/%m/%Y}, costi esclusi.",
+        "",
+        "| Voto | Casi | Rendimento medio | Differenza dalla media dei titoli | t |",
+        "|---|---|---|---|---|",
+    ]
+
+    for row in vote_table(data).sort_values("voto", ascending=False).itertuples():
+        lines.append(
+            f"| {row.voto:.0f}/{VOTO_MASSIMO} | {row.casi} | {_pct(row.dopo)} | "
+            f"{_pct(row.diff)} | {row.t:.1f} |"
+        )
 
     lines += [
         "",
