@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **152 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
+Il progetto dispone attualmente di **168 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
@@ -206,6 +206,7 @@ Da quel momento il bot risponde solo alle chat indicate in `TELEGRAM_CHAT_ID` e 
 | `/posizione Eni 50 14,20` | Inserisce una posizione: quantità e prezzo medio in euro |
 | `/uscita Eni 13,10` | Cambia il livello d'uscita |
 | `/chiudi Eni` | Toglie una posizione |
+| *file CSV* | Aggiorna le posizioni dall'esportazione delle operazioni di Trade Republic |
 | `/avvisa Nvidia sotto 120` | Avviso di prezzo, `sotto` o `sopra` |
 | `/togli Nvidia` | Toglie l'avviso |
 | `/agenda` | Borse chiuse e dati importanti dei prossimi 7 giorni |
@@ -226,6 +227,7 @@ Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` 
 
 - Il resoconto quotidiano si apre con le posizioni, gli avvisi di prezzo e l'agenda dei prossimi 7 giorni.
 - **Privacy**: posizioni e avvisi non entrano mai nel repository. Il bot li scrive in un messaggio fissato nella chat privata e li rilegge da lì; nei log non compaiono titoli né importi.
+- **Trade Republic**: inviando al bot il CSV delle operazioni (app, estratti conto) le posizioni si aggiornano da sole, con il prezzo medio ponderato senza commissioni. Serve l'esportazione dal primo giorno. I livelli d'uscita già scelti restano, le posizioni di altri broker non vengono toccate e il bot cancella il file dalla chat, perché contiene IBAN e nomi. Le obbligazioni non sono seguite: Yahoo Finance non ne ha i prezzi.
 - Se non indichi un livello d'uscita, il bot ne propone uno a 3 ATR dal prezzo attuale. È indicativo e non è stato provato sullo storico. Il bot avvisa e non vende.
 - Le date in `data/agenda.csv` vengono dai calendari ufficiali 2027 di NYSE, Borsa Italiana, Federal Reserve, BCE e Bureau of Labor Statistics. A fine anno vanno aggiornate: il bot lo ricorda.
 - Il portafoglio simulato mostra quanto avrebbero reso gli stessi soldi nell'S&P 500 negli stessi giorni, senza costi.
