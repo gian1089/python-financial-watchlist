@@ -233,12 +233,14 @@ Il pacchetto `financial_watchlist.longshort` controlla 541 titoli (FTSE MIB, S&P
 
 `python -m financial_watchlist.longshort.backtest` sceglie stop e durata sui dati fino al 2016 e misura la scelta, una volta sola, su quelli dal 2017. Un lato passa ad `attivo` solo se dopo i costi guadagna, si distingue dal caso e fa meglio di ingressi senza criterio sugli stessi titoli.
 
-Esito del 29/12/2026, per operazione da 500 EUR nel periodo di verifica:
+Esito del 30/12/2026 su 541 titoli, per operazione da 500 EUR nel periodo di verifica:
 
 | | Operazioni | Lordo | Netto | Ingressi senza criterio (netto) | Esito |
 |---|---|---|---|---|---|
-| Long | 2.767 | +2,79% | +1,30% | +1,52% | non superato |
-| Short | 755 | −2,74% | −4,59% | −2,99% | non superato |
+| Long | 10.298 | +2,38% | +0,83% | +1,30% | non superato |
+| Short | 2.577 | −4,18% | −6,12% | −3,04% | non superato |
+
+Nemmeno il voto tecnico prevede l'andamento: dal 2017 i titoli da 7/7 hanno reso +1,13% nelle 20 sedute successive, 0,02 punti meno della media di tutti i titoli.
 
 Entrambi i lati restano quindi in sola simulazione. Riprovare molte varianti finché una supera la verifica non sarebbe una conferma: con abbastanza tentativi qualcuna passa per caso.
 

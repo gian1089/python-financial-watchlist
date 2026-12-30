@@ -11,7 +11,10 @@ from financial_watchlist.longshort.portfolio import ClosedTrade, OpenView, State
 from financial_watchlist.longshort.score import VOTO_MASSIMO
 
 ICONA_LATO = {"long": "🔼", "short": "🔽"}
-NOTA_VOTO = "Un voto alto descrive il momento, non è un consiglio di acquisto."
+NOTA_VOTO = (
+    "Il voto descrive il momento e non prevede il futuro: dal 2017 i titoli da "
+    "7/7 non sono saliti più degli altri nelle 20 sedute successive."
+)
 
 ICONA_TERMOMETRO = {"VERDE": "🟢", "GIALLO": "🟡", "ROSSO": "🔴"}
 

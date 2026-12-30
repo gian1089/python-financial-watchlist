@@ -4,7 +4,7 @@
     "simulato": true,
     "stop_atr": 3.0,
     "sedute_max": 60,
-    "nota": "il risultato non si distingue dal caso (t 1.7, minimo 2); non fa meglio di ingressi senza criterio sugli stessi titoli"
+    "nota": "il risultato non si distingue dal caso (t 1.2, minimo 2); non fa meglio di ingressi senza criterio sugli stessi titoli"
   },
   "short": {
     "attivo": false,
