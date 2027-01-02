@@ -137,6 +137,36 @@ def test_quotazione_in_euro():
     assert result.seduta == dates[-1].date()
 
 
+def test_quotazioni_fuori_da_euro_e_usa(monkeypatch):
+    yf = pytest.importorskip("yfinance")
+    prices = {"VOD.L": 88.0, "NESN.SW": 94.0, "EURGBP=X": 0.88, "EURCHF=X": 0.94}
+    currencies = {"VOD.L": "GBp", "NESN.SW": "CHF"}
+
+    class FakeTicker:
+        """Senza fast_info, che yfinance ha annunciato di voler togliere."""
+
+        def __init__(self, symbol):
+            self.symbol = symbol
+
+        @property
+        def info(self):
+            return {"currency": currencies[self.symbol]}
+
+        def history(self, **kwargs):
+            price = prices[self.symbol]
+            return pd.DataFrame(
+                {"High": price, "Low": price, "Close": price},
+                index=pd.bdate_range("2026-11-02", periods=30),
+            )
+
+    monkeypatch.setattr(yf, "Ticker", FakeTicker)
+    quotes = ps.fetch_quotes(["VOD.L", "NESN.SW"])
+
+    # Londra quota in pence: 88 pence sono 0,88 sterline, cioè 1 euro.
+    assert quotes["VOD.L"].prezzo == pytest.approx(1)
+    assert quotes["NESN.SW"].prezzo == pytest.approx(100)
+
+
 def test_avvisi_e_livello_d_uscita():
     data = sample()
     quotes = {"ENI.MI": quote(13.0), "NVDA": quote(125), "ANF": quote(149.9)}
