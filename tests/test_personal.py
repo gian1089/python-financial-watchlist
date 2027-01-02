@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import date, time
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -334,6 +335,150 @@ def test_conversazione_completa(talk):
     assert "13,00 €" in replies[0] and "Eni" in replies[1]
     assert "tolto" in replies[2] and "Non ne hai ancora" in replies[3]
     assert talk.server.calls.count("pinChatMessage") == 1
+
+
+def test_bot_sempre_acceso_controlla_gli_avvisi(talk):
+    talk("/posizione Eni 50 14,20", "/avvisa Nvidia sotto 120")
+    talk.prices["NVDA"] = quote(119.0)
+    talk.prices["ENI.MI"] = quote(14.0)
+    before = len(talk.server.texts)
+
+    async def check_twice():
+        application = talk.tb.build_application(talk.settings)
+        talk.tb.schedule_price_alerts(application)
+        (job,) = application.job_queue.get_jobs_by_name("avvisi-di-prezzo")
+
+        async with application:
+            context = SimpleNamespace(
+                bot=application.bot, bot_data=application.bot_data
+            )
+            await job.callback(context)
+            await job.callback(context)
+
+    asyncio.run(check_twice())
+    fired = talk.server.texts[before:]
+
+    # Il secondo controllo non ripete gli avvisi.
+    assert len(fired) == 2 and "🔔" in fired[0] and "livello d'uscita" in fired[1]
+
+
+def test_comandi_e_controllo_periodico_non_si_sovrappongono(talk):
+    from telegram import Update
+
+    async def overlap():
+        application = talk.tb.build_application(talk.settings)
+
+        async with application:
+            context = SimpleNamespace(
+                bot=application.bot, bot_data=application.bot_data
+            )
+            update = Update.de_json(
+                {
+                    "update_id": 1,
+                    "message": talk.server._incoming(0, "/avvisa Nvidia sotto 120"),
+                },
+                application.bot,
+            )
+
+            async with application.bot_data["personal_lock"]:
+                tasks = [
+                    asyncio.create_task(talk.tb.price_alerts_job(context)),
+                    asyncio.create_task(application.process_update(update)),
+                ]
+                await asyncio.sleep(0.05)
+                assert talk.server.pinned is None
+                assert not any(task.done() for task in tasks)
+
+            await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
+
+    asyncio.run(overlap())
+
+    assert "Avviso attivo" in talk.server.texts[-1]
+
+
+def test_un_altro_messaggio_fissato_non_azzera_i_dati(talk):
+    server = talk.server
+    talk("/posizione Eni 50 14,20", "/avvisa Nvidia sotto 120")
+    ours = server.pinned
+    saved = server.messages[ours]["text"]
+
+    # Telegram mostra al bot solo il messaggio fissato più recente.
+    note = server._incoming(899, "Lista della spesa")
+    server.messages[900], server.pinned = note, 900
+    talk.prices["NVDA"] = quote(119.0)
+
+    service = server._incoming(900, "")
+    del service["text"]
+    service["pinned_message"] = note
+    server.updates = [{"update_id": 9000, "message": service}]
+    before = len(server.texts)
+    asyncio.run(talk.tb.listen_once(talk.settings))
+    warned = server.texts[before:]
+    assert len(warned) == 1 and "altro messaggio fissato" in warned[0]
+
+    replies = talk(
+        "/posizioni", "/posizione Eni 10 15", "/uscita Eni 13", "/chiudi Eni",
+        "/avvisa Nvidia sotto 100", "/togli Nvidia",
+    )
+    assert len(replies) == 6
+    assert all("altro messaggio fissato" in text for text in replies)
+
+    brief = asyncio.run(_brief(talk))
+    assert "altro messaggio fissato" in brief and "Prossimi 7 giorni" in brief
+
+    # Nulla è stato riscritto, e tolto l'altro messaggio tutto riparte.
+    assert server.messages[ours]["text"] == saved
+    assert server.calls.count("pinChatMessage") == 1
+    server.pinned = ours
+    assert "🔔" in talk()[0]
+
+
+async def _brief(talk):
+    async with talk.tb.build_application(talk.settings) as application:
+        return await talk.tb.build_brief(application.bot, 1, OGGI)
+
+
+def test_fissare_un_messaggio_piu_vecchio_non_disturba(talk):
+    talk("/posizione Eni 50 14,20")
+    service = talk.server._incoming(900, "")
+    del service["text"]
+    service["pinned_message"] = talk.server._incoming(0, "Vecchio appunto")
+    talk.server.updates = [{"update_id": 9000, "message": service}]
+    before = len(talk.server.texts)
+    asyncio.run(talk.tb.listen_once(talk.settings))
+
+    assert talk.server.texts[before:] == []
+
+
+@pytest.mark.parametrize("value", [0.0045, 0.000004, 0.0000003])
+def test_un_prezzo_minimo_non_diventa_zero(value):
+    data = ps.PersonalData(
+        [ps.Holding("X.MI", "X", 1000, value, value)],
+        [ps.PriceAlert("X.MI", "X", "sotto", value)],
+    )
+
+    assert ps.parse(ps.dump(data)) == data
+
+
+def test_uscita_di_un_titolo_sotto_il_centesimo(talk):
+    talk.prices["ENI.MI"] = quote(0.008, atr=0.002)
+
+    # Uscita proposta dal bot: metà del prezzo, non zero.
+    assert "Posizione inserita" in talk("/posizione Eni 1000 0,009")[0]
+    # Uscita scelta a mano, in entrambi i comandi.
+    assert "Posizione aggiornata" in talk("/posizione Eni 1000 0,009 0,003")[0]
+    assert "✅" in talk("/uscita Eni 0,0035")[0]
+
+    saved = ps.parse(talk.server.messages[talk.server.pinned]["text"])
+    assert saved.posizioni == [ps.Holding("ENI.MI", "Eni", 1000, 0.009, 0.0035)]
+    assert "Eni" in talk("/posizioni")[0]
+
+
+def test_uscita_proposta_resta_sotto_il_prezzo():
+    assert ps.proposed_stop(quote(0.008, atr=0.002)) == pytest.approx(0.004)
+    assert ps.proposed_stop(quote(0.009, atr=0.001)) == pytest.approx(0.006)
+    # Per i prezzi normali restano due decimali.
+    assert ps.proposed_stop(quote(15.0, atr=0.3333)) == 14.0
 
 
 def test_errori_spiegati_con_un_esempio(talk):

@@ -1,10 +1,14 @@
 import asyncio
+import copy
+import functools
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from financial_watchlist.longshort import daily
 from financial_watchlist.longshort.daily import DailyResult, process
 from financial_watchlist.longshort.events import load_events, planned_event
 from financial_watchlist.longshort.messages import (
@@ -66,6 +70,26 @@ def test_segnale_apre_posizione_e_la_stessa_seduta_non_si_ripete():
 
     assert again.nuove == [] and again.segnali == []
     assert len(state.aperte) == 3
+
+
+def test_segnali_registrati_valgono_solo_per_l_ultima_seduta():
+    def again(state, days):
+        prices = uptrend(days)
+        return process(
+            state, {"US": prices}, universe("A", "B", "C"), strategy(),
+            events=NO_EVENTS, earnings=lambda t, d: None, ripeti=True,
+        )
+
+    state = State()
+    first = run(state, uptrend(399))
+
+    assert [s.ticker for s in again(state, 399).segnali] == ["A", "B", "C"]
+    assert len(first.segnali) == len(state.aperte) == 3
+
+    # Seduta nuova: le posizioni di ieri sono entrate, non sono più segnali.
+    later = again(state, 400)
+    assert later.nuove == ["US"] and later.segnali == []
+    assert len(state.aperte) == 3 and not any(v.in_attesa for v in later.aperte)
 
 
 def test_limiti_per_lato_e_posizioni_massime():
@@ -276,6 +300,44 @@ def test_invio_salva_lo_stato_solo_se_ci_sono_sedute_nuove(bot, monkeypatch):
     new.nuove = []
     assert asyncio.run(bot.send_signals_once(settings(bot))) is False
     assert not bot.sent and len(bot.saved) == 1
+
+
+def test_comando_segnali_dopo_il_giro_serale(bot, monkeypatch):
+    prices, strat = uptrend(), strategy()
+    state = State()
+    evening = run(state, prices, strat)
+    saved = copy.deepcopy(state)
+
+    monkeypatch.setattr(daily, "load_universe", lambda: universe("A", "B", "C"))
+    monkeypatch.setattr(daily, "load_prices", lambda *a: ({"US": prices}, []))
+    monkeypatch.setattr(
+        daily, "process",
+        functools.partial(process, events=NO_EVENTS, earnings=lambda t, d: None),
+    )
+    monkeypatch.setattr(bot, "load_state", lambda: state)
+    monkeypatch.setattr(bot, "load_strategy", lambda: strat)
+    texts = []
+
+    async def write(text, **kwargs):
+        texts.append(text)
+        return SimpleNamespace(edit_text=write)
+
+    async def ask():
+        context = SimpleNamespace(
+            bot_data={"settings": settings(bot), "lock": asyncio.Lock()}
+        )
+        update = SimpleNamespace(
+            effective_chat=SimpleNamespace(id=7),
+            effective_message=SimpleNamespace(reply_text=write),
+        )
+        await bot.signals_command(update, context)
+
+    asyncio.run(ask())
+
+    # Stesso messaggio della sera, e il portafoglio resta com'era.
+    assert texts[1] == format_daily(evening, saved, strat)
+    assert "LONG · A" in texts[1] and "Nessun titolo nuovo" not in texts[1]
+    assert state == saved and not bot.saved
 
 
 def test_errore_di_telegram_non_salva_lo_stato(bot, monkeypatch):

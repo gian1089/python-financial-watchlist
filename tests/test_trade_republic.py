@@ -190,6 +190,20 @@ def test_file_sbagliato_non_cambia_nulla(talk, yahoo):  # noqa: F811
     assert talk.server.deleted == []
 
 
+def test_file_con_un_altro_messaggio_fissato(talk, yahoo):  # noqa: F811
+    talk("/posizione Eni 50 14,20")
+    ours = talk.server.pinned
+    before = talk.server.messages[ours]["text"]
+    talk.server.messages[900] = talk.server._incoming(899, "Lista della spesa")
+    talk.server.pinned = 900
+
+    reply = talk.file(FILE)[0]
+
+    assert "altro messaggio fissato" in reply and "Non ho cambiato nulla" in reply
+    assert talk.server.messages[ours]["text"] == before
+    assert talk.server.pinned == 900 and talk.server.deleted == []
+
+
 def test_errore_imprevisto_senza_dettagli_nei_log(talk, yahoo, monkeypatch, caplog):  # noqa: F811
     def broken(*args):
         raise RuntimeError("Apple 3 azioni")

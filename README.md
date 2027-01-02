@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **168 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
+Il progetto dispone attualmente di **180 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
@@ -220,13 +220,13 @@ Con il bot attivo, dal lunedì al venerdì all'orario di `TELEGRAM_REPORT_TIME` 
 
 ### Dove farlo girare
 
-- **PC o computer Linux sempre acceso**: `python bot.py`. Il bot contatta Telegram in uscita, quindi non serve aprire porte sul router e funziona da qualsiasi posto. Per Linux c'è un servizio systemd di esempio in `deploy/financial-watchlist-bot.service`.
+- **PC o computer Linux sempre acceso**: `python bot.py`. Gli avvisi di prezzo e i livelli d'uscita vengono controllati ogni quarto d'ora. Il bot contatta Telegram in uscita, quindi non serve aprire porte sul router e funziona da qualsiasi posto. Per Linux c'è un servizio systemd di esempio in `deploy/financial-watchlist-bot.service`.
 - **Senza computer acceso**: il workflow `.github/workflows/telegram-report.yml` esegue `python bot.py --invia-segnali` su GitHub Actions dopo ogni giorno di borsa; con "Run workflow" il messaggio arriva subito. Basta aggiungere i secret `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` al repository. I messaggi scritti al bot li gestisce `.github/workflows/telegram-ascolto.yml` con `python bot.py --ascolta`: passa ogni mezz'ora nei giorni feriali, quindi le risposte non sono immediate. La watchlist è quella del file `data/watchlist.csv` nel repository. GitHub può avviare i workflow pianificati con ore di ritardo: dalle 22 alle 8 i messaggi arrivano senza suoneria.
 
 ## Posizioni personali e agenda
 
 - Il resoconto quotidiano si apre con le posizioni, gli avvisi di prezzo e l'agenda dei prossimi 7 giorni.
-- **Privacy**: posizioni e avvisi non entrano mai nel repository. Il bot li scrive in un messaggio fissato nella chat privata e li rilegge da lì; nei log non compaiono titoli né importi.
+- **Privacy**: posizioni e avvisi non entrano mai nel repository. Il bot li scrive in un messaggio fissato nella chat privata e li rilegge da lì; nei log non compaiono titoli né importi. Se fissi un altro messaggio che copre quello dei dati, il bot avvisa e si ferma senza riscrivere nulla: basta toglierlo dai fissati.
 - **Trade Republic**: inviando al bot il CSV delle operazioni (app, estratti conto) le posizioni si aggiornano da sole, con il prezzo medio ponderato senza commissioni. Serve l'esportazione dal primo giorno. I livelli d'uscita già scelti restano, le posizioni di altri broker non vengono toccate e il bot cancella il file dalla chat, perché contiene IBAN e nomi. Le obbligazioni non sono seguite: Yahoo Finance non ne ha i prezzi.
 - Se non indichi un livello d'uscita, il bot ne propone uno a 3 ATR dal prezzo attuale. È indicativo e non è stato provato sullo storico. Il bot avvisa e non vende.
 - Le date in `data/agenda.csv` vengono dai calendari ufficiali 2027 di NYSE, Borsa Italiana, Federal Reserve, BCE e Bureau of Labor Statistics. A fine anno vanno aggiornate: il bot lo ricorda.

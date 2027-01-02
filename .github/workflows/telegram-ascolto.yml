@@ -41,7 +41,10 @@ jobs:
       - name: Install dependencies
         run: pip install -q -e ".[bot]"
 
+      # Il limite è più basso di quello del job: resta il tempo di salvare.
       - name: Rispondi e controlla i prezzi
+        id: ascolto
+        timeout-minutes: 10
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -53,7 +56,10 @@ jobs:
           python bot.py --ascolta
 
       # /aggiungi e /rimuovi modificano la watchlist, che è nel repository.
+      # Va salvata anche se il giro fallisce a metà: il bot ha già risposto
+      # e Telegram non rimanda i messaggi confermati.
       - name: Salva la watchlist
+        if: always() && steps.ascolto.outcome != 'skipped'
         run: |
           git add data/watchlist.csv
           git diff --cached --quiet && exit 0
