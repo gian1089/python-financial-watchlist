@@ -271,7 +271,7 @@ def _currency(ticker: str) -> str:
     if "." not in ticker:
         return "USD"
 
-    return yf.Ticker(ticker).fast_info["currency"]
+    return yf.Ticker(ticker).info["currency"]
 
 
 def proposed_stop(quote: Quote) -> float:

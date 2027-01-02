@@ -161,7 +161,7 @@ Per eseguire l'intera suite:
 python -m pytest -v
 ```
 
-Il progetto dispone attualmente di **180 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
+Il progetto dispone attualmente di **181 test automatici**, relativi a indicatori, segnali, analisi, watchlist, generazione dei report, API, bot Telegram e motore long e short.
 
 ## Continuous Integration
 
