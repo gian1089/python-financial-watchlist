@@ -170,6 +170,56 @@ def find_signals(
     return found, skipped
 
 
+def recorded_signals(
+    state: State,
+    prices: Prices,
+    features: Features,
+    strategy: Strategy,
+    earnings=next_earnings,
+) -> list[Signal]:
+    """
+    Segnali dell'ultima seduta, se è già stata elaborata.
+
+    Si ricavano dalle posizioni aperte quel giorno: cercarli di nuovo potrebbe
+    dare un elenco diverso da quello del portafoglio simulato.
+    """
+
+    code, today = prices.market.codice, prices.last_session.date()
+    found = []
+
+    for p in state.aperte:
+        if p.mercato != code or p.segnale != today.isoformat():
+            continue
+
+        if p.ticker not in prices.close.columns:
+            continue
+
+        price = float(prices.close[p.ticker].iloc[-1])
+
+        if price != price:
+            continue
+
+        found.append(
+            Signal(
+                ticker=p.ticker,
+                nome=p.nome,
+                mercato=code,
+                lato=p.lato,
+                prezzo=price,
+                stop=stop_price(price, p.stop_pct, p.lato),
+                stop_pct=p.stop_pct,
+                importo_eur=p.importo_eur,
+                sedute_max=p.sedute_max,
+                forza=float(features.forza[p.ticker].iloc[-1]),
+                estensione=float(features.estensione[p.ticker].iloc[-1]),
+                conti=earnings(p.ticker, today),
+                verificato=strategy.side(p.lato).attivo,
+            )
+        )
+
+    return found
+
+
 def rate_all(
     prices: Prices, features: Features, universe: pd.DataFrame
 ) -> list[Rated]:
@@ -210,8 +260,13 @@ def process(
     strategy: Strategy,
     events: pd.DataFrame | None = None,
     earnings=next_earnings,
+    ripeti: bool = False,
 ) -> DailyResult:
-    """Elabora le sedute nuove e aggiorna lo stato."""
+    """
+    Elabora le sedute nuove e aggiorna lo stato.
+
+    Con ripeti=True riporta anche i segnali delle sedute già elaborate.
+    """
 
     events = load_events() if events is None else events
     result = DailyResult()
@@ -232,6 +287,11 @@ def process(
         ]
 
         if state.ultime_sedute.get(code, "") >= session.isoformat():
+            if ripeti:
+                result.segnali += recorded_signals(
+                    state, item, features, strategy, earnings
+                )
+
             continue
 
         result.nuove.append(code)
@@ -260,10 +320,12 @@ def process(
     return result
 
 
-def run_daily(state: State, strategy: Strategy, now: datetime) -> DailyResult:
+def run_daily(
+    state: State, strategy: Strategy, now: datetime, ripeti: bool = False
+) -> DailyResult:
     universe = load_universe()
     prices, errors = load_prices(now, universe)
-    result = process(state, prices, universe, strategy)
+    result = process(state, prices, universe, strategy, ripeti=ripeti)
     result.errori = errors
 
     return result

@@ -22,6 +22,9 @@ Comandi disponibili:
 Scrivere solo il ticker (es. ENI.MI) equivale a /analizza.
 Inviare il CSV delle operazioni di Trade Republic aggiorna le posizioni.
 
+Se resta acceso, il bot controlla da solo gli avvisi di prezzo e i
+livelli d'uscita ogni quarto d'ora.
+
 Il bot può inoltre inviare un riepilogo automatico nei giorni feriali
 e, con l'opzione --invia-report, inviare un solo report e terminare
 (utile con GitHub Actions o con un'operazione pianificata).
@@ -104,6 +107,9 @@ MAX_FILE_BYTES = 5_000_000
 
 DEFAULT_REPORT_TIME = "18:00"
 DEFAULT_TIMEZONE = "Europe/Rome"
+
+# Ogni quanto il bot sempre acceso controlla avvisi e livelli d'uscita.
+ALERTS_INTERVAL = timedelta(minutes=15)
 
 # Lunedì-venerdì (in python-telegram-bot 0 = domenica).
 WEEKDAYS = (1, 2, 3, 4, 5)
@@ -722,9 +728,11 @@ async def remove_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     )
 
 
-def preview_daily() -> tuple[DailyResult, State]:
+def preview_daily(ripeti: bool = False) -> tuple[DailyResult, State]:
     """
     Calcola segnali e portafoglio senza salvarli.
+
+    Con ripeti=True comprende i segnali già registrati nell'ultima seduta.
 
     Lo stato lo scrive solo --invia-segnali: così consultare il bot
     non altera il portafoglio simulato.
@@ -732,14 +740,16 @@ def preview_daily() -> tuple[DailyResult, State]:
 
     state = load_state()
 
-    return run_daily(state, load_strategy(), datetime.now(timezone.utc)), state
+    now = datetime.now(timezone.utc)
+
+    return run_daily(state, load_strategy(), now, ripeti=ripeti), state
 
 
 @authorized
 async def signals_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     status = await update.effective_message.reply_text("⏳ Cerco i segnali…")
 
-    result, state = await _run_blocking(context, preview_daily)
+    result, state = await _run_blocking(context, preview_daily, ripeti=True)
     chunks = split_message(format_daily(result, state, load_strategy()))
     chunks += split_message(format_ratings(result))
 
@@ -768,18 +778,36 @@ async def rules_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 # ---------------------------------------------------------------------------
 
 
+class OtherPinnedMessage(ValueError):
+    """Un messaggio fissato da altri copre quello con i dati."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "C'è un altro messaggio fissato in questa chat e copre quello con i "
+            "tuoi dati. Toglilo dai fissati e riprova: finché resta lì non leggo "
+            "posizioni e avvisi e non controllo i prezzi. Non ho cancellato nulla."
+        )
+
+
 async def load_personal(bot: Bot, chat_id: int) -> tuple[personal.PersonalData, object]:
-    """Legge i dati dal messaggio fissato. Restituisce anche il messaggio."""
+    """
+    Legge i dati dal messaggio fissato. Restituisce anche il messaggio.
+
+    Telegram mostra solo il messaggio fissato più recente: se è di altri non
+    si può sapere se sotto ci sono dei dati, quindi non si riparte da zero.
+    """
 
     message = (await bot.get_chat(chat_id)).pinned_message
 
+    if message is None:
+        return personal.PersonalData(), None
+
     if (
-        message is None
-        or not (message.text or "").startswith(personal.INTESTAZIONE)
+        not (message.text or "").startswith(personal.INTESTAZIONE)
         or message.from_user is None
         or message.from_user.id != bot.id
     ):
-        return personal.PersonalData(), None
+        raise OtherPinnedMessage
 
     return personal.parse(message.text), message
 
@@ -811,7 +839,10 @@ def personal_command(example: str):
         @functools.wraps(handler)
         async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             try:
-                await handler(update, context, " ".join(context.args or []))
+                async with context.bot_data["personal_lock"]:
+                    await handler(update, context, " ".join(context.args or []))
+            except OtherPinnedMessage as error:
+                await _reply(update, f"⚠️ {_escape(error)}")
             except ValueError as error:
                 await _reply(
                     update, f"{_escape(error)}\nEsempio: <code>{example}</code>"
@@ -844,7 +875,9 @@ async def holding_command(update, context, text: str) -> None:
 
     data, message = await load_personal(context.bot, update.effective_chat.id)
     replaced = any(h.ticker == ticker for h in data.posizioni)
-    holding = personal.Holding(ticker, label, quantity, price, round(stop, 2))
+    holding = personal.Holding(
+        ticker, label, quantity, price, personal.round_stop(stop)
+    )
     data.posizioni = [h for h in data.posizioni if h.ticker != ticker] + [holding]
     await save_personal(context.bot, update.effective_chat.id, data, message)
 
@@ -945,7 +978,12 @@ async def alert_command(update, context, text: str) -> None:
 
 @authorized
 async def holdings_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    data, _ = await load_personal(context.bot, update.effective_chat.id)
+    try:
+        data, _ = await load_personal(context.bot, update.effective_chat.id)
+    except OtherPinnedMessage as error:
+        await _reply(update, f"⚠️ {_escape(error)}")
+        return
+
     today = datetime.now(context.bot_data["settings"].timezone).date()
     quotes = await _run_blocking(context, personal.fetch_quotes, data.tickers)
     notes = await _run_blocking(
@@ -953,6 +991,16 @@ async def holdings_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     )
 
     await _reply(update, format_personal(data, quotes, notes))
+
+
+@authorized
+async def pinned_notice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Avvisa subito se il messaggio appena fissato copre i dati personali."""
+
+    try:
+        await load_personal(context.bot, update.effective_chat.id)
+    except OtherPinnedMessage as error:
+        await _reply(update, f"⚠️ {_escape(error)}")
 
 
 @authorized
@@ -975,9 +1023,11 @@ async def document_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     try:
         content = await (await document.get_file()).download_as_bytearray()
         export = trade_republic.parse_export(bytes(content).decode("utf-8-sig"))
-        data, pinned = await load_personal(context.bot, chat_id)
-        result = await _run_blocking(context, trade_republic.merge, data, export)
-        await save_personal(context.bot, chat_id, result.dati, pinned)
+
+        async with context.bot_data["personal_lock"]:
+            data, pinned = await load_personal(context.bot, chat_id)
+            result = await _run_blocking(context, trade_republic.merge, data, export)
+            await save_personal(context.bot, chat_id, result.dati, pinned)
     except UnicodeDecodeError:
         await _reply(update, "Non riesco a leggere il file: esportalo di nuovo.")
         return
@@ -1120,6 +1170,8 @@ async def build_brief(bot: Bot, chat_id: int, today: date) -> str:
             personal.fetch_notes, [h.ticker for h in data.posizioni], today
         )
         section = format_personal(data, quotes, notes)
+    except OtherPinnedMessage as error:
+        section = f"⚠️ {_escape(error)}"
     except Exception:  # noqa: BLE001 - il motivo non va nei log pubblici
         logger.error("Resoconto personale non disponibile.")
         section = "⚠️ Non sono riuscito a leggere le tue posizioni."
@@ -1147,6 +1199,42 @@ async def check_price_alerts(bot: Bot, chat_id: int) -> int:
         await save_personal(bot, chat_id, updated, message)
 
     return len(triggered)
+
+
+async def price_alerts_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Controllo periodico degli avvisi, per il bot sempre acceso."""
+
+    for chat_id in context.bot_data["settings"].chat_ids:
+        try:
+            async with context.bot_data["personal_lock"], context.bot_data["lock"]:
+                await check_price_alerts(context.bot, chat_id)
+        except Exception as error:  # noqa: BLE001 - il motivo non va nei log
+            logger.error("Avvisi non controllati (%s).", type(error).__name__)
+
+
+def schedule_price_alerts(application: Application) -> None:
+    """
+    Pianifica il controllo periodico degli avvisi.
+
+    Serve solo al bot sempre acceso: --ascolta li controlla a ogni giro.
+    """
+
+    if not application.bot_data["settings"].chat_ids:
+        return
+
+    if application.job_queue is None:
+        logger.warning(
+            "Avvisi di prezzo non controllati: installa "
+            'python-telegram-bot con l\'extra "job-queue".'
+        )
+        return
+
+    application.job_queue.run_repeating(
+        price_alerts_job,
+        interval=ALERTS_INTERVAL,
+        first=timedelta(seconds=10),
+        name="avvisi-di-prezzo",
+    )
 
 
 async def listen_once(settings: BotSettings) -> int:
@@ -1257,6 +1345,9 @@ def build_application(settings: BotSettings) -> Application:
 
     application.bot_data["settings"] = settings
     application.bot_data["lock"] = asyncio.Lock()
+    # Comandi e controllo periodico riscrivono lo stesso messaggio fissato:
+    # uno alla volta. Va preso sempre prima di "lock".
+    application.bot_data["personal_lock"] = asyncio.Lock()
 
     application.add_handler(CommandHandler(["start", "aiuto", "help"], help_command))
     application.add_handler(CommandHandler("report", report_command))
@@ -1275,6 +1366,9 @@ def build_application(settings: BotSettings) -> Application:
     application.add_handler(CommandHandler("togli", unalert_command))
     application.add_handler(CommandHandler("agenda", agenda_command))
     application.add_handler(MessageHandler(filters.Document.ALL, document_message))
+    application.add_handler(
+        MessageHandler(filters.StatusUpdate.PINNED_MESSAGE, pinned_notice)
+    )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, text_message)
     )
@@ -1382,7 +1476,9 @@ def main(argv: list[str] | None = None) -> None:
 
     logger.info("Bot avviato. Premi Ctrl+C per fermarlo.")
 
-    build_application(settings).run_polling(allowed_updates=Update.ALL_TYPES)
+    application = build_application(settings)
+    schedule_price_alerts(application)
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":

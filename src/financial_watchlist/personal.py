@@ -102,7 +102,16 @@ def parse_number(text: str) -> float:
 
 
 def _plain(value: float) -> str:
-    return f"{value:.6f}".rstrip("0").rstrip(".").replace(".", ",")
+    # Mai "0": parse_number lo rifiuta e i dati salvati non si leggerebbero più.
+    text = f"{value:.6f}" if value >= 1e-6 else f"{max(value, 1e-12):.12f}"
+
+    return text.rstrip("0").rstrip(".").replace(".", ",")
+
+
+def round_stop(value: float) -> float:
+    """Due decimali, di più sotto i 10 centesimi: lì falserebbero il livello."""
+
+    return round(value, 2 if value >= 0.1 else 6) or value
 
 
 # --- comandi -----------------------------------------------------------------
@@ -268,8 +277,8 @@ def _currency(ticker: str) -> str:
 def proposed_stop(quote: Quote) -> float:
     """Livello d'uscita indicativo, in base a quanto oscilla il titolo."""
 
-    return round(
-        max(quote.prezzo - USCITA_ATR * quote.atr, quote.prezzo * 0.5), 2
+    return round_stop(
+        max(quote.prezzo - USCITA_ATR * quote.atr, quote.prezzo * 0.5)
     )
 
 
